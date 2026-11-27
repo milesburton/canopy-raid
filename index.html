@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Canopy Raid</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Game view"></canvas>
+    <div class="panel" id="goal">
+      <span id="arrow" aria-hidden="true"></span>
+      <strong id="objective"></strong>
+      <span id="range"></span>
+    </div>
+    <canvas id="minimap" width="440" height="440" aria-label="Radar map"></canvas>
+    <div id="message" role="status"></div>
+    <div class="panel" id="gauges">
+      <div class="gauge" id="armour">Armour<span><i></i></span><b></b></div>
+      <div class="gauge" id="fuel">Fuel<span><i></i></span><b></b></div>
+      <div class="gauge" id="cannon">Cannon<span><i></i></span><b></b></div>
+      <div class="gauge" id="rocket">Rockets<span><i></i></span><b></b></div>
+      <div class="gauge" id="missile">Missiles<span><i></i></span><b></b></div>
+      <div id="tally"><span id="seats"></span><span id="lives"></span><span id="score"></span></div>
+    </div>
+    <section class="screen" id="title">
+      <h1>CANOPY RAID</h1>
+      <p>
+        An armed group holds four captives deep in the jungle. Blind its radar, break open the
+        prison camp, fly the captives home and level the command post. Missile sites reach much
+        further while the radar stands.
+      </p>
+      <dl>
+        <dt>W / S or ↑ / ↓</dt><dd>Fly forwards and back</dd>
+        <dt>A / D or ← / →</dt><dd>Turn</dd>
+        <dt>Q / E</dt><dd>Slide sideways</dd>
+        <dt>Space</dt><dd>Cannon</dd>
+        <dt>J or Z</dt><dd>Rockets</dd>
+        <dt>K or X</dt><dd>Guided missiles</dd>
+        <dt>Hover slowly</dt><dd>Winch up supplies and people</dd>
+        <dt>M</dt><dd>Mission map</dd>
+        <dt>P</dt><dd>Pause</dd>
+        <dt>N</dt><dd>Sound on or off</dd>
+      </dl>
+      <p class="prompt">Press Enter to take off</p>
+    </section>
+    <section class="screen" id="paused">
+      <h2>Paused</h2>
+      <p class="prompt">Press P to carry on</p>
+    </section>
+    <section class="screen" id="map">
+      <h2>Mission map</h2>
+      <canvas id="big-map" width="900" height="900" aria-label="Mission map"></canvas>
+      <ol id="objective-list"></ol>
+      <p>White: base. Red: guns. Pink: targets. Yellow: fuel. Pale: ammunition. Blue: armour.</p>
+      <p class="prompt">Press M to return</p>
+    </section>
+    <section class="screen" id="end">
+      <h2 id="end-title">Mission over</h2>
+      <p id="end-text"></p>
+      <p class="prompt">Press Enter to fly again</p>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

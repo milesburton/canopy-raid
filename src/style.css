@@ -1,0 +1,166 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: #101c10;
+  color: #f1f3e4;
+  font:
+    15px / 1.4 system-ui,
+    sans-serif;
+}
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.panel {
+  position: fixed;
+  padding: 10px 14px;
+  background: rgb(10 18 10 / 78%);
+  border: 1px solid #6f7f52;
+  border-radius: 6px;
+}
+#gauges {
+  left: 12px;
+  bottom: 12px;
+  width: 290px;
+}
+.gauge {
+  display: grid;
+  grid-template-columns: 76px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+}
+.gauge span {
+  height: 9px;
+  background: #26331f;
+}
+.gauge i {
+  display: block;
+  height: 100%;
+  background: #a8d65c;
+}
+.gauge b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gauge.low i {
+  background: #ff5640;
+}
+.gauge.low b {
+  color: #ff7a68;
+}
+#tally {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: nowrap;
+  margin-top: 6px;
+  color: #c3cfa8;
+}
+#goal {
+  left: 12px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(460px, calc(100% - 260px));
+}
+#arrow {
+  flex: none;
+  width: 22px;
+  height: 28px;
+  background: #ffd21f;
+  /* A notched dart, so its direction is unmistakable at any angle. */
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+}
+#range {
+  color: #c3cfa8;
+  white-space: nowrap;
+}
+#minimap {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  width: 220px;
+  height: 220px;
+}
+#message {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 22%;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+  color: #ffe27a;
+  text-shadow: 0 2px 4px #000;
+  pointer-events: none;
+}
+.screen {
+  position: fixed;
+  inset: 0;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  background: rgb(6 12 6 / 82%);
+  text-align: center;
+  overflow: auto;
+}
+body[data-mode="title"] #title,
+body[data-mode="paused"] #paused,
+body[data-mode="map"] #map,
+body[data-mode="end"] #end {
+  display: grid;
+}
+body[data-mode="title"] :is(.panel, #minimap, #message) {
+  visibility: hidden;
+}
+h1 {
+  font-size: 44px;
+  letter-spacing: 0.12em;
+  color: #ffd21f;
+}
+.screen p {
+  max-width: 54ch;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 20px;
+  text-align: left;
+}
+dt {
+  font-weight: 700;
+  color: #a8d65c;
+}
+.prompt {
+  font-size: 18px;
+  font-weight: 700;
+}
+#big-map {
+  width: min(62vh, 90vw);
+  height: min(62vh, 90vw);
+}
+#objective-list {
+  text-align: left;
+}
+#objective-list .done {
+  text-decoration: line-through;
+  color: #8f9c78;
+}
+#objective-list .current {
+  color: #ffd21f;
+}
+@media (max-width: 700px) {
+  #minimap {
+    width: 140px;
+    height: 140px;
+  }
+}
