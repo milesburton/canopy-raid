@@ -4,7 +4,9 @@ An original jungle helicopter strike game for the browser, in the spirit of earl
 console strike games. It uses no code, art, sound or names from any commercial game; models are
 built in code and sound is synthesised. All places and people are fictional.
 
-## Play
+**Play it: <https://milesburton.com/canopy-raid/>** (needs a keyboard and a browser with WebGL)
+
+## Run it locally
 
 ```bash
 npm install
@@ -19,6 +21,7 @@ fast-forward it.
 | W / S or Up / Down  | Fly forwards and back                 |
 | A / D or Left/Right | Turn                                  |
 | Q / E               | Slide sideways                        |
+| R / F or PgUp/PgDn  | Climb and descend                     |
 | Space               | Cannon                                |
 | J or Z              | Rockets                               |
 | K or X              | Guided missiles                       |
@@ -30,6 +33,10 @@ fast-forward it.
 Destroy two radar stations, break open the prison camp, fly four captives to base and level the
 command post, then land. Missile sites reach further while any radar stands. The base repairs and
 refuels you. Three aircraft.
+
+Height matters. Rifles and truck guns cannot reach above the gun ceiling, missile sites cannot
+see or follow a low aircraft, flak reaches everywhere, and you must be low to winch or land. Trees
+push the aircraft up, so find a clearing to get right down.
 
 ## Layout
 

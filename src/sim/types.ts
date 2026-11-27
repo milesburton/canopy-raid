@@ -41,6 +41,9 @@ export type Winch = { readonly pickupId: number; readonly progress: number };
 export type Heli = {
   readonly pos: Vec;
   readonly vel: Vec;
+  readonly altitude: number;
+  /** The height the pilot asked for; trees may hold the aircraft above it. */
+  readonly selected: number;
   /** Radians; forward is (sin heading, cos heading). */
   readonly heading: number;
   readonly armour: number;
@@ -86,6 +89,8 @@ export type Input = {
   readonly thrust: Axis;
   /** 1 slides right. */
   readonly strafe: Axis;
+  /** 1 climbs, -1 descends. */
+  readonly climb: Axis;
   readonly cannon: boolean;
   readonly rocket: boolean;
   readonly missile: boolean;

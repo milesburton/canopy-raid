@@ -8,11 +8,12 @@ describe("keyboard", () => {
   });
 
   it("maps movement and weapons", () => {
-    const input = readInput(new Set(["ArrowUp", "KeyA", "KeyE", "Space", "KeyX"]));
+    const input = readInput(new Set(["ArrowUp", "KeyA", "KeyE", "KeyR", "Space", "KeyX"]));
     expect(input).toEqual({
       thrust: 1,
       turn: -1,
       strafe: 1,
+      climb: 1,
       cannon: true,
       rocket: false,
       missile: true,
@@ -21,6 +22,7 @@ describe("keyboard", () => {
 
   it("cancels opposite keys", () => {
     expect(readInput(new Set(["KeyW", "KeyS"])).thrust).toBe(0);
+    expect(readInput(new Set(["PageDown"])).climb).toBe(-1);
   });
 
   it("knows which keys it uses", () => {

@@ -1,6 +1,6 @@
 import { angleDiff, bearing, distance, dot, forward, length, rightOf, sub } from "./math.ts";
 import { BASE, currentObjective } from "./mission.ts";
-import { CAPTIVES_REQUIRED, HELI, UNITS, WEAPONS } from "./rules.ts";
+import { ALTITUDE, CAPTIVES_REQUIRED, HELI, UNITS, WEAPONS } from "./rules.ts";
 import type { Axis, Input, PickupKind, State, Unit, Vec } from "./types.ts";
 
 /**
@@ -56,6 +56,8 @@ export const chooseGoal = (state: State): Goal => {
   }
 };
 
+const CRUISE = 12;
+
 const axis = (value: number, dead: number): Axis => {
   if (value > dead) return 1;
   if (value < -dead) return -1;
@@ -63,13 +65,14 @@ const axis = (value: number, dead: number): Axis => {
 };
 
 /** Settles over a spot by nudging forwards, backwards and sideways. */
-const settle = (state: State, target: Vec): Input => {
+const settle = (state: State, target: Vec, climb: Axis): Input => {
   const { heli } = state;
   const error = sub(target, heli.pos);
   const nudge = (towards: Vec): Axis =>
     axis(dot(error, towards) * 1.2 - dot(heli.vel, towards), 0.6);
   return {
     turn: 0,
+    climb,
     thrust: nudge(forward(heli.heading)),
     strafe: nudge(rightOf(heli.heading)),
     cannon: false,
@@ -84,7 +87,11 @@ export const autopilot = (state: State): Input => {
   const target = goal.kind === "attack" ? goal.unit.pos : goal.pos;
   const range = distance(heli.pos, target);
   const off = angleDiff(heli.heading, bearing(heli.pos, target));
-  if (goal.kind === "hover" && range < 14) return settle(state, target);
+  // Come down to winch and to hide from missile sites; otherwise cruise.
+  const hiding = goal.kind === "attack" && goal.unit.kind === "sam";
+  const low = (goal.kind === "hover" && range < 30) || hiding;
+  const climb = axis((low ? ALTITUDE.min : CRUISE) - heli.selected, 0.2);
+  if (goal.kind === "hover" && range < 14) return settle(state, target, climb);
   const speed = dot(heli.vel, forward(heli.heading));
   const standOff = goal.kind === "attack" ? 34 : 0;
   const wanted = Math.min(26, Math.max(-12, (range - standOff) * 1.2));
@@ -107,5 +114,5 @@ export const autopilot = (state: State): Input => {
   const cannon = attacking && !missile && within("cannon");
   const dodging = goal.kind === "attack" && range < 55 && length(heli.vel) < HELI.acceleration;
   const strafe: Axis = dodging ? (Math.floor(state.time / 1.5) % 2 === 0 ? 1 : -1) : 0;
-  return { turn, thrust, strafe, cannon, rocket, missile };
+  return { turn, thrust, strafe, climb, cannon, rocket, missile };
 };

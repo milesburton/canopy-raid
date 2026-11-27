@@ -1,4 +1,4 @@
-import { fly, service, winch } from "./heli.ts";
+import { fly, lowEnough, service, winch } from "./heli.ts";
 import { add, vec } from "./math.ts";
 import { atBase, freshHeli, objectives } from "./mission.ts";
 import { CRASH_SECONDS } from "./rules.ts";
@@ -41,7 +41,7 @@ const recover = (state: State, dt: number): State => {
 
 const finish = (state: State): State => {
   const outstanding = objectives(state).filter((o) => o.id !== "return" && !o.done);
-  if (outstanding.length > 0 || !atBase(state)) return state;
+  if (outstanding.length > 0 || !atBase(state) || !lowEnough(state.heli)) return state;
   return {
     ...state,
     status: "won",

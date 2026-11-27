@@ -25,6 +25,11 @@ test("takes off, flies, uses ammunition and opens the map", async ({ page }) => 
   await page.keyboard.up("KeyW");
   await page.keyboard.up("Space");
   await page.screenshot({ path: "test-results/flying.png" });
+  await expect(page.locator("#height b")).toHaveText("10");
+  await page.keyboard.down("KeyR");
+  await expect(page.locator("#height b")).toHaveText("24");
+  await page.screenshot({ path: "test-results/high.png" });
+  await page.keyboard.up("KeyR");
   await page.keyboard.press("KeyM");
   await expect(page.getByRole("heading", { name: "Mission map" })).toBeVisible();
   await page.screenshot({ path: "test-results/map.png" });

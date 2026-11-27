@@ -7,6 +7,7 @@ export const idle: Input = {
   turn: 0,
   thrust: 0,
   strafe: 0,
+  climb: 0,
   cannon: false,
   rocket: false,
   missile: false,

@@ -1,13 +1,12 @@
 import * as THREE from "three";
 import { forward } from "../sim/math.ts";
 import { BASE } from "../sim/mission.ts";
-import { UNITS } from "../sim/rules.ts";
+import { ALTITUDE, UNITS } from "../sim/rules.ts";
 import type { Shot, ShotKind, State } from "../sim/types.ts";
 import { lockOn } from "../sim/weapons.ts";
 import { basePad, helicopter, pickupModel, unitModel, wreck } from "./models.ts";
 import { buildTerrain } from "./terrain.ts";
 
-const ALTITUDE = 9;
 const VIEW_HALF_HEIGHT = 38;
 const CAMERA_OFFSET = new THREE.Vector3(-90, 105, -90);
 
@@ -64,7 +63,21 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   };
   const reticle = ring(0.84, "#ff5640");
   const winchRing = ring(0.78, "#8dffb0");
-  scene.add(buildTerrain(), pad, heli, cable, reticle, winchRing);
+  const plumb = new THREE.Line(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({
+      color: "#7dffea",
+      transparent: true,
+      opacity: 0.55,
+      depthTest: false,
+    }),
+  );
+  plumb.frustumCulled = false;
+  const marker = ring(0.7, "#7dffea");
+  marker.scale.setScalar(1.6);
+  // Stays visible through the canopy.
+  (marker.material as THREE.Material).depthTest = false;
+  scene.add(buildTerrain(), pad, heli, cable, plumb, marker, reticle, winchRing);
 
   const units = new Map<number, THREE.Group>();
   const pickups = new Map<number, THREE.Group>();
@@ -132,10 +145,11 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     const travelled = 1 - shot.ttl / entry.ttl;
     // Player fire dives to the ground; enemy fire climbs to the aircraft.
     const near = Math.hypot(shot.pos.x - state.heli.pos.x, shot.pos.z - state.heli.pos.z);
+    const { altitude } = state.heli;
     const y =
       shot.side === "player"
-        ? ALTITUDE - 1 - Math.min(1, travelled * 2) * (ALTITUDE - 2.5)
-        : 2 + (ALTITUDE - 2) * Math.max(0, 1 - near / 30);
+        ? altitude - 1 - Math.min(1, travelled * 2) * (altitude - 2.5)
+        : 2 + (altitude - 2) * Math.max(0, 1 - near / 30);
     entry.mesh.position.set(shot.pos.x, y, shot.pos.z);
     entry.mesh.rotation.y = Math.atan2(shot.vel.x, shot.vel.z);
     if (
@@ -167,7 +181,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
           }
         } else if (event.type === "hit") {
           const atHeli = event.pos === state.heli.pos;
-          puff(event.pos.x, atHeli ? ALTITUDE : 1.5, event.pos.z, "#ffe08a", 1.1, 0.2);
+          puff(event.pos.x, atHeli ? state.heli.altitude : 1.5, event.pos.z, "#ffe08a", 1.1, 0.2);
         }
       }
     },
@@ -257,10 +271,17 @@ export const createView = (canvas: HTMLCanvasElement): View => {
         return true;
       });
 
-      const { pos, heading, vel, winch } = state.heli;
+      const { pos, heading, vel, winch, altitude } = state.heli;
       const down = state.status === "crashed" || state.status === "lost";
       heli.visible = !down;
-      heli.position.set(pos.x, ALTITUDE + Math.sin(clock * 2.2) * 0.25, pos.z);
+      heli.position.set(pos.x, altitude + Math.sin(clock * 2.2) * 0.25, pos.z);
+      // A line to the ground shows where the aircraft is and how high.
+      plumb.visible = marker.visible = !down;
+      plumb.geometry.setFromPoints([
+        new THREE.Vector3(pos.x, altitude - 1, pos.z),
+        new THREE.Vector3(pos.x, 0.4, pos.z),
+      ]);
+      marker.position.set(pos.x, 0.5, pos.z);
       const ahead = forward(heading);
       // Lean into the direction of travel.
       const pitch = (vel.x * ahead.x + vel.z * ahead.z) * 0.007;
@@ -281,14 +302,15 @@ export const createView = (canvas: HTMLCanvasElement): View => {
       cable.visible = winchRing.visible = Boolean(lifting);
       if (lifting && winch) {
         cable.geometry.setFromPoints([
-          new THREE.Vector3(pos.x, ALTITUDE - 1, pos.z),
+          new THREE.Vector3(pos.x, altitude - 1, pos.z),
           new THREE.Vector3(lifting.pos.x, 1.5, lifting.pos.z),
         ]);
         winchRing.position.set(lifting.pos.x, 0.5, lifting.pos.z);
         winchRing.scale.setScalar(1 + 4 * (1 - winch.progress));
       }
 
-      const lead = new THREE.Vector3(pos.x + vel.x * 0.5, 0, pos.z + vel.z * 0.5);
+      const lift = (altitude - ALTITUDE.start) * 0.6;
+      const lead = new THREE.Vector3(pos.x + vel.x * 0.5, lift, pos.z + vel.z * 0.5);
       focus.lerp(lead, Math.min(1, dt * 4));
       camera.position.copy(focus).add(CAMERA_OFFSET);
       camera.lookAt(focus);

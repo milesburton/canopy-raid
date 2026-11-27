@@ -17,7 +17,23 @@ export const HELI = {
   lives: 3,
 } as const;
 
-export const WINCH = { reach: 4, maxSpeed: 7, seconds: 1 } as const;
+export const WINCH = { reach: 4, maxSpeed: 7, seconds: 1, ceiling: 10 } as const;
+
+export const ALTITUDE = {
+  min: 3,
+  max: 24,
+  start: 10,
+  /** Units per second under the pilot's control. */
+  rate: 10,
+  /** Faster rise when trees force the aircraft up. */
+  liftRate: 28,
+  /** Room kept above a treetop. */
+  clearance: 2.2,
+  /** Rifles and truck guns cannot reach above this. */
+  gunCeiling: 14,
+  /** Missile sites cannot see, or follow, an aircraft below this. */
+  samFloor: 9,
+} as const;
 
 export const BASE_PAD = { radius: 9, fuelPerSecond: 25, armourPerSecond: 60 } as const;
 
@@ -83,6 +99,9 @@ export type EnemyWeapon = {
   readonly damage: number;
   readonly spread: number;
   readonly homing: number;
+  /** The weapon only engages aircraft between these altitudes. */
+  readonly minAltitude: number;
+  readonly maxAltitude: number;
 };
 
 export type UnitSpec = {
@@ -100,7 +119,19 @@ const gun = (
   speed: number,
   damage: number,
   spread: number,
-): EnemyWeapon => ({ shot, range, radarRange: range, cooldown, speed, damage, spread, homing: 0 });
+  maxAltitude: number = ALTITUDE.max,
+): EnemyWeapon => ({
+  shot,
+  range,
+  radarRange: range,
+  cooldown,
+  speed,
+  damage,
+  spread,
+  homing: 0,
+  minAltitude: 0,
+  maxAltitude,
+});
 
 export const UNITS: Readonly<Record<UnitKind, UnitSpec>> = {
   rifleman: {
@@ -108,7 +139,7 @@ export const UNITS: Readonly<Record<UnitKind, UnitSpec>> = {
     radius: 1.4,
     score: 50,
     speed: 0,
-    weapon: gun("bullet", 28, 1.4, 45, 4, 0.09),
+    weapon: gun("bullet", 28, 1.4, 45, 4, 0.09, ALTITUDE.gunCeiling),
   },
   flak: { hp: 90, radius: 2.6, score: 200, speed: 0, weapon: gun("flak", 42, 1, 55, 14, 0.07) },
   sam: {
@@ -125,9 +156,17 @@ export const UNITS: Readonly<Record<UnitKind, UnitSpec>> = {
       damage: 70,
       spread: 0,
       homing: 1.5,
+      minAltitude: ALTITUDE.samFloor,
+      maxAltitude: ALTITUDE.max,
     },
   },
-  truck: { hp: 140, radius: 3, score: 300, speed: 7, weapon: gun("bullet", 32, 0.8, 50, 8, 0.08) },
+  truck: {
+    hp: 140,
+    radius: 3,
+    score: 300,
+    speed: 7,
+    weapon: gun("bullet", 32, 0.8, 50, 8, 0.08, ALTITUDE.gunCeiling),
+  },
   radar: { hp: 220, radius: 4, score: 1000, speed: 0, weapon: null },
   command: { hp: 400, radius: 6, score: 2000, speed: 0, weapon: null },
   cage: { hp: 40, radius: 3.5, score: 0, speed: 0, weapon: null },

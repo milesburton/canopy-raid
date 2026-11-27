@@ -1,4 +1,4 @@
-import { riverPoints } from "../render/terrain.ts";
+import { riverPoints } from "../sim/forest.ts";
 import { BASE, currentObjective, SITES } from "../sim/mission.ts";
 import { CAPTIVES_REQUIRED, UNITS, WORLD_HALF } from "../sim/rules.ts";
 import type { State, Vec } from "../sim/types.ts";

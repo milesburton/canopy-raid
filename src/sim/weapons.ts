@@ -10,7 +10,7 @@ import {
   segmentDistance,
   vec,
 } from "./math.ts";
-import { HELI, UNITS, WEAPONS } from "./rules.ts";
+import { ALTITUDE, HELI, UNITS, WEAPONS } from "./rules.ts";
 import type { GameEvent, Input, PlayerWeapon, Shot, State, Unit, Vec } from "./types.ts";
 
 /** The unit a weapon would lock onto: nearest the nose, within its cone and reach. */
@@ -87,7 +87,9 @@ export const enemies = (state: State, dt: number): State => {
     if (!weapon) return unit;
     const cooling = Math.max(0, unit.cooldown - dt);
     const range = radar ? weapon.radarRange : weapon.range;
-    if (distance(unit.pos, state.heli.pos) > range) return { ...unit, cooldown: cooling };
+    const { altitude, pos } = state.heli;
+    const reachable = altitude >= weapon.minAltitude && altitude <= weapon.maxAltitude;
+    if (!reachable || distance(unit.pos, pos) > range) return { ...unit, cooldown: cooling };
     // Gunners lead a moving target; guided missiles steer for themselves.
     const flight = weapon.homing > 0 ? 0 : distance(unit.pos, state.heli.pos) / weapon.speed;
     const aim = bearing(unit.pos, add(state.heli.pos, scale(state.heli.vel, flight * LEAD)));
@@ -128,6 +130,8 @@ const steer = (shot: Shot, goal: Vec, rate: number, dt: number): Shot => {
 
 const guide = (state: State, shot: Shot, dt: number): Shot => {
   if (shot.kind === "sam") {
+    // Diving below the radar horizon shakes the missile off.
+    if (state.heli.altitude < ALTITUDE.samFloor) return shot;
     const rate = UNITS.sam.weapon?.homing ?? 0;
     return steer(shot, state.heli.pos, rate, dt);
   }

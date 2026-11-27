@@ -1,5 +1,5 @@
 import { distance, vec } from "./math.ts";
-import { BASE_PAD, CAPTIVES_REQUIRED, HELI, UNITS, WEAPONS } from "./rules.ts";
+import { ALTITUDE, BASE_PAD, CAPTIVES_REQUIRED, HELI, UNITS, WEAPONS } from "./rules.ts";
 import type { Heli, Pickup, PickupKind, State, Unit, UnitKind, Vec } from "./types.ts";
 
 /** Mission 1, "Broken Canopy". Positions are fictional. */
@@ -76,6 +76,8 @@ const SUPPLIES: readonly (readonly [PickupKind, number, number])[] = [
 export const freshHeli = (): Heli => ({
   pos: BASE,
   vel: vec(0, 0),
+  altitude: ALTITUDE.start,
+  selected: ALTITUDE.start,
   heading: Math.PI / 4,
   armour: HELI.armour,
   fuel: HELI.fuel,

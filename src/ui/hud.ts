@@ -1,6 +1,7 @@
+import { descendHint } from "../sim/heli.ts";
 import { distance } from "../sim/math.ts";
 import { objectives } from "../sim/mission.ts";
-import { HELI, WEAPONS } from "../sim/rules.ts";
+import { ALTITUDE, HELI, WEAPONS } from "../sim/rules.ts";
 import type { GameEvent, State, Vec } from "../sim/types.ts";
 import { drawMap, objectiveTargets } from "./map.ts";
 
@@ -19,11 +20,11 @@ export const createHud = () => {
   let messageUntil = 0;
   let mapDrawn = 0;
 
-  const bar = (name: string, value: number, max: number) => {
+  const bar = (name: string, value: number, max: number, warns = true) => {
     const row = element(name);
     const share = value / max;
     row.querySelector<HTMLElement>("i")?.style.setProperty("width", `${share * 100}%`);
-    row.classList.toggle("low", share < 0.25);
+    row.classList.toggle("low", warns && share < 0.25);
     const label = row.querySelector("b");
     if (label) label.textContent = String(Math.ceil(value));
   };
@@ -43,6 +44,7 @@ export const createHud = () => {
     },
     update: (state: State, mapOpen: boolean) => {
       const { heli } = state;
+      bar("height", heli.altitude, ALTITUDE.max, false);
       bar("armour", heli.armour, HELI.armour);
       bar("fuel", heli.fuel, HELI.fuel);
       bar("cannon", heli.ammo.cannon, WEAPONS.cannon.ammo);
@@ -78,7 +80,7 @@ export const createHud = () => {
       if (now > messageUntil) {
         const warning =
           heli.fuel < 25 ? "Low fuel" : heli.armour < HELI.armour * 0.25 ? "Armour critical" : "";
-        element("message").textContent = warning;
+        element("message").textContent = warning || (descendHint(state) ?? "");
       }
       if (now - mapDrawn > 100) {
         mapDrawn = now;
