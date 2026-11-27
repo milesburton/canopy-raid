@@ -6,6 +6,9 @@ import type { Vec } from "./types.ts";
 
 /** The river and the trees: the view draws them and flight has to clear them. */
 const RIVER: readonly Vec[] = [
+  // The ends run on into the mountains.
+  vec(-1500, 260),
+  vec(-700, 150),
   vec(-320, 120),
   vec(-180, 90),
   vec(-70, 85),
@@ -15,6 +18,8 @@ const RIVER: readonly Vec[] = [
   vec(95, -20),
   vec(190, -45),
   vec(320, -30),
+  vec(700, -110),
+  vec(1500, -60),
 ];
 export const RIVER_HALF_WIDTH = 9;
 

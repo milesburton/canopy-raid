@@ -1,29 +1,43 @@
 import * as THREE from "three";
-import { forward } from "../sim/math.ts";
-import { BASE } from "../sim/mission.ts";
-import { ALTITUDE, UNITS } from "../sim/rules.ts";
-import type { Shot, ShotKind, State } from "../sim/types.ts";
+import type { CameraMode } from "../instruments.ts";
+import { distance, forward } from "../sim/math.ts";
+import { groundHeight } from "../sim/relief.ts";
+import { UNITS } from "../sim/rules.ts";
+import type { Shot, ShotKind, State, UnitKind } from "../sim/types.ts";
 import { lockOn } from "../sim/weapons.ts";
+import { createTraffic, type Distances } from "./aircraft.ts";
 import { buildBase } from "./base.ts";
+import { createCameras } from "./cameras.ts";
+import { createParticles } from "./effects.ts";
 import { helicopter, pickupModel, unitModel, wreck } from "./models.ts";
+import { buildSky, HAZE, SUN_DIRECTION } from "./sky.ts";
 import { buildTerrain } from "./terrain.ts";
 
-const VIEW_HALF_HEIGHT = 38;
-const CAMERA_OFFSET = new THREE.Vector3(-90, 105, -90);
+const HAZE_DENSITY = 0.00105;
 
+/** Colour, thickness and length of each kind of round in flight. */
 const SHOT_LOOK: Readonly<Record<ShotKind, readonly [string, number, number]>> = {
-  cannon: ["#ffe9a3", 0.18, 1.8],
-  rocket: ["#ffb347", 0.32, 2.4],
-  missile: ["#ffffff", 0.42, 3],
-  bullet: ["#ff7a5c", 0.22, 1.2],
-  flak: ["#ff4d2e", 0.4, 1.4],
-  sam: ["#ff2e88", 0.55, 3.4],
+  cannon: ["#ffe2a0", 0.09, 3.4],
+  rocket: ["#d8d4c8", 0.22, 1.8],
+  missile: ["#e8e8e4", 0.26, 2.4],
+  bullet: ["#ffb482", 0.08, 2.6],
+  flak: ["#ffd0a0", 0.22, 1.6],
+  sam: ["#f0ece4", 0.34, 3],
+};
+const BURNERS: ReadonlySet<ShotKind> = new Set(["missile", "sam", "rocket"]);
+
+/** Where the locked target appears on screen. */
+export type Target = {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: UnitKind;
+  readonly range: number;
 };
 
-type Puff = { mesh: THREE.Mesh; age: number; life: number; size: number; rise: number };
+export type Sight = { readonly target: Target | null; readonly traffic: Distances };
 
 export type View = {
-  readonly render: (state: State, dt: number) => void;
+  readonly render: (state: State, dt: number, mode: CameraMode) => Sight;
   readonly effects: (state: State) => void;
   readonly reset: () => void;
   readonly resize: () => void;
@@ -35,20 +49,23 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#1d3a1c");
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
+  scene.background = HAZE;
+  const haze = new THREE.FogExp2(HAZE, HAZE_DENSITY);
+  scene.fog = haze;
+  const cameras = createCameras();
 
-  scene.add(new THREE.HemisphereLight("#cfe6ff", "#54502f", 1.7));
-  const sun = new THREE.DirectionalLight("#ffe6bd", 2.6);
+  scene.add(new THREE.HemisphereLight("#cadcf2", "#6a6444", 2.1));
+  const sun = new THREE.DirectionalLight("#fff0d4", 2.7);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, far: 300 });
-  scene.add(sun, sun.target);
+  sun.shadow.bias = -0.0004;
+  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, far: 450 });
+  const sky = buildSky();
+  scene.add(sun, sun.target, sky);
 
   const heli = helicopter();
-  heli.scale.setScalar(1.3);
   const cable = new THREE.Line(
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: "#f5f5f5" }),
@@ -80,34 +97,17 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   // Stays visible through the canopy.
   (marker.material as THREE.Material).depthTest = false;
   const terrain = buildTerrain();
-  scene.add(terrain.object, buildBase(), heli, cable, plumb, marker, reticle, winchRing);
+  const traffic = createTraffic();
+  const particles = createParticles(scene);
+  scene.add(terrain.object, buildBase(), traffic.object);
+  scene.add(heli, cable, plumb, marker, reticle, winchRing);
 
   const units = new Map<number, THREE.Group>();
   const pickups = new Map<number, THREE.Group>();
   const shots = new Map<number, { mesh: THREE.Mesh; ttl: number }>();
   let wrecks: THREE.Object3D[] = [];
-  let puffs: Puff[] = [];
-  const sphere = new THREE.IcosahedronGeometry(1, 1);
-  const focus = new THREE.Vector3(BASE.x, 0, BASE.z);
   let clock = 0;
-
-  const puff = (
-    x: number,
-    y: number,
-    z: number,
-    colour: string,
-    size: number,
-    life: number,
-    rise = 0,
-  ) => {
-    const m = new THREE.Mesh(
-      sphere,
-      new THREE.MeshBasicMaterial({ color: colour, transparent: true }),
-    );
-    m.position.set(x, y, z);
-    scene.add(m);
-    puffs.push({ mesh: m, age: 0, life, size, rise });
-  };
+  let smokeDue = 0;
 
   const drop = (object: THREE.Object3D) => scene.remove(object);
 
@@ -147,26 +147,47 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     }
     const travelled = 1 - shot.ttl / entry.ttl;
     // Player fire dives to the ground; enemy fire climbs to the aircraft.
-    const near = Math.hypot(shot.pos.x - state.heli.pos.x, shot.pos.z - state.heli.pos.z);
+    const near = distance(shot.pos, state.heli.pos);
     const { altitude } = state.heli;
-    const y =
+    const above =
       shot.side === "player"
         ? altitude - 1 - Math.min(1, travelled * 2) * (altitude - 2.5)
         : 2 + (altitude - 2) * Math.max(0, 1 - near / 30);
+    const y = groundHeight(shot.pos) + above;
     entry.mesh.position.set(shot.pos.x, y, shot.pos.z);
     entry.mesh.rotation.y = Math.atan2(shot.vel.x, shot.vel.z);
-    if (
-      (shot.kind === "missile" || shot.kind === "sam" || shot.kind === "rocket") &&
-      Math.random() < 0.7
-    ) {
-      puff(shot.pos.x, y, shot.pos.z, "#cfcfc4", 0.7, 0.45, 1);
+    if (BURNERS.has(shot.kind) && Math.random() < 0.8) {
+      const at = { x: shot.pos.x, y, z: shot.pos.z };
+      particles.add({ ...at, colour: "#ffc070", size: 0.9, life: 0.12, glow: true });
+      particles.add({ ...at, colour: "#d4d2ca", size: 0.8, life: 1.1, rise: 0.6, opacity: 0.55 });
+    }
+  };
+
+  /** Burning wreckage sends up columns of smoke. */
+  const smoke = (state: State, dt: number) => {
+    smokeDue -= dt;
+    if (smokeDue > 0 || canvas.dataset.detail === "reduced") return;
+    smokeDue = 0.35;
+    for (const object of wrecks) {
+      const { x, y, z } = object.position;
+      if (Math.hypot(x - state.heli.pos.x, z - state.heli.pos.z) > 350) continue;
+      particles.add({
+        x: x + (Math.random() - 0.5) * 2,
+        y: y + 1.5,
+        z: z + (Math.random() - 0.5) * 2,
+        colour: "#2e2b28",
+        size: 3,
+        life: 5,
+        rise: 4.5,
+        opacity: 0.6,
+      });
     }
   };
 
   let timed = 0;
   let frames = 0;
   let reduced = false;
-  /** Slow machines lose tree shadows and fine resolution, which costs the most to draw. */
+  /** Slow machines lose shadows, distant trees and fine resolution. */
   const watchSpeed = (dt: number) => {
     if (reduced || dt <= 0) return;
     timed += dt;
@@ -174,41 +195,63 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     if (timed < 3 || frames < 10) return;
     if (timed / frames > 1 / 30) {
       reduced = true;
-      terrain.object.traverse((object) => {
-        if (object instanceof THREE.InstancedMesh) object.castShadow = false;
-      });
-      renderer.setPixelRatio(1);
-      sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.map?.dispose();
-      sun.shadow.map = null;
+      terrain.reduce();
+      sun.castShadow = false;
+      renderer.setPixelRatio(0.75);
       canvas.dataset.detail = "reduced";
     }
     timed = 0;
     frames = 0;
   };
 
+  const explode = (x: number, z: number, size: number) => {
+    const ground = groundHeight({ x, z });
+    const jitter = () => (Math.random() - 0.5) * size * 1.3;
+    const scatter = () => ({
+      x: x + jitter(),
+      y: ground + 0.5 + Math.random() * size,
+      z: z + jitter(),
+    });
+    particles.add({ ...scatter(), colour: "#fff1c8", size: size * 2.4, life: 0.18, glow: true });
+    for (let i = 0; i < 8; i++) {
+      const colour = i % 2 ? "#ff7a1e" : "#ffb64a";
+      const burn = 0.35 + Math.random() * 0.4;
+      particles.add({ ...scatter(), colour, size: size * 0.9, life: burn, rise: 3, glow: true });
+    }
+    for (let i = 0; i < 7; i++) {
+      const colour = i % 3 ? "#3a352f" : "#6e6152";
+      const life = 1.6 + Math.random() * 1.8;
+      particles.add({ ...scatter(), colour, size: size * 1.1, life, rise: 3.5, opacity: 0.75 });
+    }
+  };
+
+  const projected = new THREE.Vector3();
+  const sight = (state: State, camera: THREE.Camera, down: boolean): Target | null => {
+    const target = down ? undefined : (lockOn(state, "cannon") ?? lockOn(state, "missile"));
+    reticle.visible = false;
+    if (!target) return null;
+    const y = groundHeight(target.pos);
+    reticle.position.set(target.pos.x, y + 0.5, target.pos.z);
+    reticle.scale.setScalar(UNITS[target.kind].radius + 1.2);
+    projected.set(target.pos.x, y + 2, target.pos.z).project(camera);
+    if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return null;
+    return {
+      x: ((projected.x + 1) / 2) * canvas.clientWidth,
+      y: ((1 - projected.y) / 2) * canvas.clientHeight,
+      kind: target.kind,
+      range: distance(state.heli.pos, target.pos),
+    };
+  };
+
   return {
     effects: (state) => {
       for (const event of state.events) {
-        if (event.type === "explosion") {
-          const { x, z } = event.pos;
-          const s = event.size;
-          for (let i = 0; i < 9; i++) {
-            const colour = ["#ffd75e", "#ff8a24", "#d9481c", "#4c443a"][i % 4] as string;
-            const jitter = () => (Math.random() - 0.5) * s * 1.4;
-            puff(
-              x + jitter(),
-              1 + Math.random() * s,
-              z + jitter(),
-              colour,
-              s * (0.4 + Math.random() * 0.5),
-              0.5 + Math.random() * 0.6,
-              3,
-            );
-          }
-        } else if (event.type === "hit") {
+        if (event.type === "explosion") explode(event.pos.x, event.pos.z, event.size);
+        else if (event.type === "hit") {
           const atHeli = event.pos === state.heli.pos;
-          puff(event.pos.x, atHeli ? state.heli.altitude : 1.5, event.pos.z, "#ffe08a", 1.1, 0.2);
+          const y = groundHeight(event.pos) + (atHeli ? state.heli.altitude : 1.5);
+          const at = { x: event.pos.x, y, z: event.pos.z };
+          particles.add({ ...at, colour: "#ffd98a", size: 1.3, life: 0.16, glow: true });
         }
       }
     },
@@ -219,28 +262,19 @@ export const createView = (canvas: HTMLCanvasElement): View => {
       }
       for (const { mesh: m } of shots.values()) drop(m);
       shots.clear();
-      for (const object of [...wrecks, ...puffs.map((p) => p.mesh)]) drop(object);
+      for (const object of wrecks) drop(object);
       wrecks = [];
-      puffs = [];
-      focus.set(BASE.x, 0, BASE.z);
+      particles.clear();
+      cameras.reset();
     },
     resize: () => {
       const { clientWidth: w, clientHeight: h } = canvas;
       renderer.setSize(w, h, false);
-      // Keep the same height in view, widening on narrow screens.
-      const half = Math.max(VIEW_HALF_HEIGHT, (VIEW_HALF_HEIGHT * 1.3 * h) / w);
-      Object.assign(camera, {
-        left: (-half * w) / h,
-        right: (half * w) / h,
-        top: half,
-        bottom: -half,
-      });
-      camera.updateProjectionMatrix();
+      cameras.resize(w, h);
     },
-    render: (state, dt) => {
+    render: (state, dt, mode) => {
       clock += dt;
       watchSpeed(dt);
-      terrain.animate(dt);
       sync(
         units,
         state.units,
@@ -260,7 +294,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
           const goal = unit.route[unit.leg];
           if (goal) object.rotation.y = Math.atan2(goal.x - unit.pos.x, goal.z - unit.pos.z);
         }
-        object.position.set(unit.pos.x, 0, unit.pos.z);
+        object.position.set(unit.pos.x, groundHeight(unit.pos), unit.pos.z);
         const turret = object.getObjectByName("turret");
         if (turret) turret.rotation.y = unit.aim - object.rotation.y;
         const dish = object.getObjectByName("dish");
@@ -274,7 +308,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
       );
       for (const pickup of state.pickups) {
         const object = pickups.get(pickup.id);
-        object?.position.set(pickup.pos.x, 0, pickup.pos.z);
+        object?.position.set(pickup.pos.x, groundHeight(pickup.pos), pickup.pos.z);
         const arm = object?.getObjectByName("arm");
         if (arm) arm.rotation.z = Math.sin(clock * 8 + pickup.id) * 0.6;
       }
@@ -285,32 +319,24 @@ export const createView = (canvas: HTMLCanvasElement): View => {
         shots.delete(id);
       }
       for (const shot of state.shots) drawShot(shot, state);
-
-      puffs = puffs.filter((p) => {
-        p.age += dt;
-        const t = p.age / p.life;
-        if (t >= 1) {
-          drop(p.mesh);
-          (p.mesh.material as THREE.Material).dispose();
-          return false;
-        }
-        p.mesh.scale.setScalar(p.size * (0.4 + t));
-        p.mesh.position.y += p.rise * dt;
-        (p.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t * t;
-        return true;
-      });
+      smoke(state, dt);
+      particles.update(dt);
 
       const { pos, heading, vel, winch, altitude } = state.heli;
       const down = state.status === "crashed" || state.status === "lost";
-      heli.visible = !down;
-      heli.position.set(pos.x, altitude + Math.sin(clock * 2.2) * 0.25, pos.z);
-      // A line to the ground shows where the aircraft is and how high.
-      plumb.visible = marker.visible = !down;
+      const land = groundHeight(pos);
+      const y = land + altitude + Math.sin(clock * 2.2) * 0.12;
+      const planView = mode === "overhead";
+      heli.visible = !down && mode !== "cockpit";
+      heli.position.set(pos.x, y, pos.z);
+      heli.scale.setScalar(planView ? 1.3 : 1);
+      // From above, a line to the ground shows where the aircraft is and how high.
+      plumb.visible = marker.visible = !down && planView;
       plumb.geometry.setFromPoints([
-        new THREE.Vector3(pos.x, altitude - 1, pos.z),
-        new THREE.Vector3(pos.x, 0.4, pos.z),
+        new THREE.Vector3(pos.x, y - 1, pos.z),
+        new THREE.Vector3(pos.x, land + 0.4, pos.z),
       ]);
-      marker.position.set(pos.x, 0.5, pos.z);
+      marker.position.set(pos.x, land + 0.5, pos.z);
       const ahead = forward(heading);
       // Lean into the direction of travel.
       const pitch = (vel.x * ahead.x + vel.z * ahead.z) * 0.007;
@@ -321,31 +347,33 @@ export const createView = (canvas: HTMLCanvasElement): View => {
       const tail = heli.getObjectByName("tail");
       if (tail) tail.rotation.x += dt * 40;
 
-      const target = down ? undefined : (lockOn(state, "cannon") ?? lockOn(state, "missile"));
-      reticle.visible = target !== undefined;
-      if (target) {
-        reticle.position.set(target.pos.x, 0.5, target.pos.z);
-        reticle.scale.setScalar(UNITS[target.kind].radius + 1.2 + Math.sin(clock * 9) * 0.25);
-      }
+      const camera = cameras.aim(mode, state.heli, y, dt);
+      const target = sight(state, camera, down);
+      reticle.visible = planView && target !== null;
       const lifting = winch && state.pickups.find((p) => p.id === winch.pickupId);
-      cable.visible = winchRing.visible = Boolean(lifting);
+      cable.visible = Boolean(lifting);
+      winchRing.visible = Boolean(lifting) && planView;
       if (lifting && winch) {
+        const hook = groundHeight(lifting.pos);
         cable.geometry.setFromPoints([
-          new THREE.Vector3(pos.x, altitude - 1, pos.z),
-          new THREE.Vector3(lifting.pos.x, 1.5, lifting.pos.z),
+          new THREE.Vector3(pos.x, y - 1, pos.z),
+          new THREE.Vector3(lifting.pos.x, hook + 1.5, lifting.pos.z),
         ]);
-        winchRing.position.set(lifting.pos.x, 0.5, lifting.pos.z);
+        winchRing.position.set(lifting.pos.x, hook + 0.5, lifting.pos.z);
         winchRing.scale.setScalar(1 + 4 * (1 - winch.progress));
       }
 
-      const lift = (altitude - ALTITUDE.start) * 0.6;
-      const lead = new THREE.Vector3(pos.x + vel.x * 0.5, lift, pos.z + vel.z * 0.5);
-      focus.lerp(lead, Math.min(1, dt * 4));
-      camera.position.copy(focus).add(CAMERA_OFFSET);
-      camera.lookAt(focus);
-      sun.position.set(focus.x - 30, 110, focus.z + 55);
-      sun.target.position.copy(focus);
+      haze.density = planView ? 0 : HAZE_DENSITY;
+      sky.visible = !planView;
+      sky.position.copy(camera.position);
+      // Shadows are drawn round the ground ahead.
+      const centre = new THREE.Vector3(pos.x + ahead.x * 40, land, pos.z + ahead.z * 40);
+      sun.position.copy(centre).addScaledVector(SUN_DIRECTION, 200);
+      sun.target.position.copy(centre);
+      terrain.update(dt, heli.position);
+      const distances = traffic.update(state.time, camera.position, dt);
       renderer.render(scene, camera);
+      return { target, traffic: distances };
     },
   };
 };

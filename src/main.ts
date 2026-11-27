@@ -1,6 +1,7 @@
 import "./style.css";
 import { createAudio } from "./audio.ts";
 import { isGameKey, readInput } from "./input.ts";
+import { CAMERAS, type CameraMode, nextCamera } from "./instruments.ts";
 import { createView } from "./render/view.ts";
 import { autopilot } from "./sim/autopilot.ts";
 import { newGame } from "./sim/mission.ts";
@@ -14,6 +15,9 @@ const query = new URLSearchParams(window.location.search);
 /** `?demo` lets the computer fly; `?demo&speed=8` fast-forwards it. */
 const demo = query.has("demo");
 const speed = demo ? Math.min(20, Math.max(1, Number(query.get("speed")) || 1)) : 1;
+
+/** `?view=cockpit` or `?view=overhead` chooses the camera to start with. */
+let camera: CameraMode = CAMERAS.find((c) => c === query.get("view")) ?? "chase";
 
 const view = createView(element<HTMLCanvasElement>("view"));
 const hud = createHud();
@@ -40,9 +44,12 @@ const restart = () => {
 const ending = () => {
   const won = state.status === "won";
   element("end-title").textContent = won ? "Mission complete" : "Mission failed";
-  element("end-text").textContent = won
-    ? `The captives are home. Score ${state.score}, time ${Math.round(state.time)} seconds.`
-    : `No aircraft left. Score ${state.score}.`;
+  const minutes = Math.floor(state.time / 60);
+  const seconds = String(Math.floor(state.time % 60)).padStart(2, "0");
+  const outcome = won ? "The captives are home." : "No aircraft left.";
+  element("end-text").textContent =
+    `${outcome} Flight time ${minutes}:${seconds}. Captives recovered ${state.delivered}. ` +
+    `Airframes remaining ${state.lives}.`;
   show("end");
 };
 
@@ -51,6 +58,7 @@ window.addEventListener("keydown", (event) => {
   audio.start();
   if (event.repeat) return;
   if (event.code === "KeyN") audio.toggleMute();
+  if (event.code === "KeyC") camera = nextCamera(camera);
   if (mode === "title" && event.code === "Enter") restart();
   else if (mode === "end" && event.code === "Enter") restart();
   else if (event.code === "KeyM" && (mode === "play" || mode === "map")) {
@@ -91,8 +99,10 @@ const frame = (now: number) => {
       }
     }
   }
-  view.render(state, mode === "paused" || mode === "map" ? 0 : dt);
-  hud.update(state, mode === "map");
+  const sight = view.render(state, mode === "paused" || mode === "map" ? 0 : dt, camera);
+  hud.update(state, mode === "map", camera, sight.target);
+  audio.traffic(sight.traffic, mode === "play");
+  document.body.dataset.camera = camera;
   document.body.dataset.status = state.status;
   requestAnimationFrame(frame);
 };

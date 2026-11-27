@@ -5,6 +5,8 @@ export const createAudio = () => {
   let context: AudioContext | null = null;
   let master: GainNode | null = null;
   let rotor: GainNode | null = null;
+  let jet: GainNode | null = null;
+  let prop: GainNode | null = null;
   let noise: AudioBuffer | null = null;
   let muted = false;
   const lastPlayed = new Map<string, number>();
@@ -38,6 +40,21 @@ export const createAudio = () => {
     source.start(at);
     source.stop(at + 0.15);
   };
+
+  /** A silent looping voice for passing aircraft, to be faded in as they approach. */
+  const voice = (source: AudioScheduledSourceNode, cutoff: number): GainNode | null => {
+    if (!context || !master) return null;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = cutoff;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    source.connect(filter).connect(gain).connect(master);
+    source.start();
+    return gain;
+  };
+
+  const near = (distance: number, hearing: number) => Math.max(0, 1 - distance / hearing) ** 2;
 
   const FIRE: Readonly<Record<ShotKind, () => void>> = {
     cannon: () => burst(1800, 0.07, 0.25),
@@ -85,6 +102,14 @@ export const createAudio = () => {
       source.connect(filter).connect(chop).connect(rotor).connect(master);
       source.start();
       blade.start();
+      const roar = context.createBufferSource();
+      roar.buffer = noise;
+      roar.loop = true;
+      jet = voice(roar, 900);
+      const drone = context.createOscillator();
+      drone.type = "sawtooth";
+      drone.frequency.value = 96;
+      prop = voice(drone, 420);
     },
     toggleMute: () => {
       muted = !muted;
@@ -92,6 +117,13 @@ export const createAudio = () => {
     },
     rotor: (on: boolean) => {
       if (rotor && context) rotor.gain.setTargetAtTime(on ? 0.5 : 0, context.currentTime, 0.2);
+    },
+    /** Fades other aircraft in and out according to how near they are. */
+    traffic: (distances: { readonly jet: number; readonly prop: number }, on: boolean) => {
+      if (!context || !jet || !prop) return;
+      const now = context.currentTime;
+      jet.gain.setTargetAtTime(on ? near(distances.jet, 420) * 0.9 : 0, now, 0.25);
+      prop.gain.setTargetAtTime(on ? near(distances.prop, 220) * 0.25 : 0, now, 0.25);
     },
     play: (events: readonly GameEvent[]) => {
       if (!context) return;

@@ -11,7 +11,7 @@ const collectErrors = (page: Page): string[] => {
 
 test("takes off, flies, uses ammunition and opens the map", async ({ page }) => {
   // Test machines have no graphics card, so every frame is slow.
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   const errors = collectErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "CANOPY RAID" })).toBeVisible();
@@ -27,11 +27,17 @@ test("takes off, flies, uses ammunition and opens the map", async ({ page }) => 
   await page.keyboard.up("KeyW");
   await page.keyboard.up("Space");
   await page.screenshot({ path: "test-results/flying.png" });
-  await expect(page.locator("#height b")).toHaveText("10");
+  // Height reads in feet.
+  await expect(page.locator("#altitude")).toHaveText("33");
   await page.keyboard.down("KeyR");
-  await expect(page.locator("#height b")).toHaveText("24", { timeout: 90_000 });
+  await expect(page.locator("#altitude")).toHaveText("79", { timeout: 90_000 });
   await page.screenshot({ path: "test-results/high.png" });
   await page.keyboard.up("KeyR");
+  for (const view of ["cockpit", "overhead", "chase"]) {
+    await page.keyboard.press("KeyC");
+    await expect(page.locator("body")).toHaveAttribute("data-camera", view, { timeout: 30_000 });
+    await page.screenshot({ path: `test-results/${view}.png` });
+  }
   await page.keyboard.press("KeyM");
   await expect(page.getByRole("heading", { name: "Mission map" })).toBeVisible();
   await page.screenshot({ path: "test-results/map.png" });

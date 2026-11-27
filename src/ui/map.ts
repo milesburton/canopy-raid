@@ -1,4 +1,5 @@
 import { riverPoints } from "../sim/forest.ts";
+import { forward, rightOf } from "../sim/math.ts";
 import { BASE, currentObjective, SITES } from "../sim/mission.ts";
 import { CAPTIVES_REQUIRED, UNITS, WORLD_HALF } from "../sim/rules.ts";
 import type { State, Vec } from "../sim/types.ts";
@@ -26,15 +27,26 @@ export const objectiveTargets = (state: State): readonly Vec[] => {
 
 const PICKUP_COLOURS = { fuel: "#ffd21f", ammo: "#d8e8c0", armour: "#6fb4ff", captive: "#ff9a2e" };
 
-/** Draws the map turned to match the screen, so "up" means the same on both. */
-export const drawMap = (canvas: HTMLCanvasElement, state: State, labels: boolean): void => {
+/** The direction at the top of the screen in the overhead view. */
+export const OVERHEAD_UP = Math.PI / 4;
+
+/** Draws the map with the heading `up` at the top, so that it matches what the pilot sees. */
+export const drawMap = (
+  canvas: HTMLCanvasElement,
+  state: State,
+  labels: boolean,
+  up: number,
+): void => {
   const context = canvas.getContext("2d");
   if (!context) return;
   const size = canvas.width;
-  const scale = size / (WORLD_HALF * 2 * Math.SQRT2);
+  // The small map turns with the aircraft, so its corners need room to swing round.
+  const scale = size / (WORLD_HALF * 2 * (labels ? 1.06 : Math.SQRT2));
+  const across = rightOf(up);
+  const along = forward(up);
   const at = (p: Vec): [number, number] => [
-    size / 2 + ((p.z - p.x) / Math.SQRT2) * scale,
-    size / 2 - ((p.x + p.z) / Math.SQRT2) * scale,
+    size / 2 + (p.x * across.x + p.z * across.z) * scale,
+    size / 2 - (p.x * along.x + p.z * along.z) * scale,
   ];
   const trace = (points: readonly Vec[]) => {
     context.beginPath();
@@ -60,12 +72,12 @@ export const drawMap = (canvas: HTMLCanvasElement, state: State, labels: boolean
     { x: edge, z: -edge },
   ]);
   context.closePath();
-  context.fillStyle = "rgba(24, 56, 28, 0.92)";
+  context.fillStyle = "rgba(20, 30, 24, 0.88)";
   context.fill();
   context.save();
   context.clip();
   trace(riverPoints());
-  context.strokeStyle = "#3f8ca6";
+  context.strokeStyle = "#3a6a7c";
   context.lineWidth = 17 * scale;
   context.stroke();
   context.restore();
@@ -97,7 +109,7 @@ export const drawMap = (canvas: HTMLCanvasElement, state: State, labels: boolean
   context.fill();
 
   if (!labels) return;
-  context.font = `${7 * unit}px system-ui, sans-serif`;
+  context.font = `${6.5 * unit}px ui-monospace, monospace`;
   context.textAlign = "center";
   context.fillStyle = "#f4f4e8";
   for (const site of SITES) {

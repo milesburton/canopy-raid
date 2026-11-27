@@ -6,27 +6,21 @@ import {
   noise,
   RIVER_HALF_WIDTH,
   ROADS,
+  riverDistance,
   riverPoints,
   roadCrossings,
   type Tree,
 } from "../sim/forest.ts";
-import { random } from "../sim/math.ts";
 import { SITES } from "../sim/mission.ts";
+import { groundHeight, layered } from "../sim/relief.ts";
 import type { Vec } from "../sim/types.ts";
+import { type Clump, crownOf, leafMaterial, scatter } from "./foliage.ts";
 import { box, group } from "./models.ts";
 
 const SIZE = 640;
 const PIXELS = 2048;
-
-/** Repeatable scatter for painted detail. */
-const scatter = (seed: number) => {
-  let state = seed;
-  return () => {
-    const [value, next] = random(state);
-    state = next;
-    return value;
-  };
-};
+const REACH = 3000;
+const FOREST = "#35452a";
 
 /** The ground is one painted texture: forest floor, banks, cleared earth and tracks. */
 const paintGround = (): THREE.CanvasTexture => {
@@ -60,7 +54,7 @@ const paintGround = (): THREE.CanvasTexture => {
     }
   };
 
-  c.fillStyle = "#33461f";
+  c.fillStyle = FOREST;
   c.fillRect(0, 0, PIXELS, PIXELS);
   // Broad patches of different vegetation.
   for (let i = 0; i < 2600; i++) {
@@ -123,6 +117,21 @@ const paintGround = (): THREE.CanvasTexture => {
     () => roll() * PIXELS,
   );
 
+  // Fade into the plain forest colour of the land beyond.
+  const margin = 50 * k;
+  for (const [x0, y0, x1, y1] of [
+    [0, 0, margin, 0],
+    [PIXELS, 0, PIXELS - margin, 0],
+    [0, 0, 0, margin],
+    [0, PIXELS, 0, PIXELS - margin],
+  ] as const) {
+    const fade = c.createLinearGradient(x0, y0, x1, y1);
+    fade.addColorStop(0, FOREST);
+    fade.addColorStop(1, `${FOREST}00`);
+    c.fillStyle = fade;
+    c.fillRect(0, 0, PIXELS, PIXELS);
+  }
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
@@ -131,15 +140,118 @@ const paintGround = (): THREE.CanvasTexture => {
   return texture;
 };
 
-const ground = (): THREE.Mesh => {
-  const geometry = new THREE.PlaneGeometry(SIZE, SIZE);
-  geometry.rotateX(-Math.PI / 2);
-  const position = geometry.getAttribute("position");
-  const uv = geometry.getAttribute("uv");
-  for (let i = 0; i < position.count; i++) {
-    uv.setXY(i, position.getX(i) / SIZE + 0.5, position.getZ(i) / SIZE + 0.5);
+/** Grid lines: close together over the mission area, spreading out towards the horizon. */
+const gridLines = (): readonly number[] => {
+  const inner = Array.from({ length: SIZE / 3.2 + 1 }, (_, i) => -SIZE / 2 + i * 3.2);
+  const outer: number[] = [];
+  let at = SIZE / 2;
+  let step = 3.2;
+  while (at < REACH) {
+    step = Math.min(48, step * 1.16);
+    at += step;
+    outer.push(at);
   }
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: paintGround() }));
+  return [...outer.map((v) => -v).reverse(), ...inner, ...outer];
+};
+
+/** Fine grain, so that the ground keeps its texture close up. */
+const grain = (): THREE.CanvasTexture => {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const image = c.createImageData(size, size);
+  const roll = scatter(23);
+  for (let i = 0; i < size * size; i++) {
+    const x = i % size;
+    const y = Math.floor(i / size);
+    const v = 128 + (noise(x / 5, y / 5) - 0.5) * 110 + (roll() - 0.5) * 90;
+    image.data.set([v, v, v, 255], i * 4);
+  }
+  c.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+};
+
+const grained = (
+  material: THREE.MeshLambertMaterial,
+  detail: THREE.Texture,
+): THREE.MeshLambertMaterial => {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.detail = { value: detail };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vPlace;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPlace = position.xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform sampler2D detail;\nvarying vec2 vPlace;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float fine = texture2D(detail, vPlace * 0.09).r;
+        float broad = texture2D(detail, vPlace * 0.011).r;
+        diffuseColor.rgb *= 0.3 + fine * 0.8 + broad * 0.6;`,
+      );
+  };
+  return material;
+};
+
+/** Forest on the lower slopes, bare rock where it is high or steep. */
+const landColour = (x: number, z: number, height: number, level: number): THREE.Color => {
+  const patch = layered(x / 60, z / 60, 3);
+  const forestTone = new THREE.Color(FOREST).multiplyScalar(0.7 + patch * 0.7);
+  const rock = new THREE.Color("#756e60").multiplyScalar(0.8 + patch * 0.4);
+  const bare = Math.max((0.8 - level) * 3.5, (height - 120) / 60);
+  return forestTone.lerp(rock, Math.min(1, Math.max(0, bare)));
+};
+
+/** One sheet of land: painted where the mission happens, coloured by height beyond. */
+const ground = (): THREE.Mesh => {
+  const lines = gridLines();
+  const n = lines.length;
+  const positions = new Float32Array(n * n * 3);
+  const uvs = new Float32Array(n * n * 2);
+  lines.forEach((z, row) => {
+    lines.forEach((x, col) => {
+      const i = row * n + col;
+      positions.set([x, groundHeight({ x, z }), z], i * 3);
+      uvs.set([x / SIZE + 0.5, z / SIZE + 0.5], i * 2);
+    });
+  });
+  const painted: number[] = [];
+  const far: number[] = [];
+  for (let row = 0; row < n - 1; row++) {
+    for (let col = 0; col < n - 1; col++) {
+      const x = ((lines[col] as number) + (lines[col + 1] as number)) / 2;
+      const z = ((lines[row] as number) + (lines[row + 1] as number)) / 2;
+      const target = Math.max(Math.abs(x), Math.abs(z)) < SIZE / 2 ? painted : far;
+      const a = row * n + col;
+      target.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex([...painted, ...far]);
+  geometry.addGroup(0, painted.length, 0);
+  geometry.addGroup(painted.length, far.length, 1);
+  geometry.computeVertexNormals();
+  const normals = geometry.getAttribute("normal");
+  const colours = new Float32Array(n * n * 3);
+  for (let i = 0; i < n * n; i++) {
+    const [x, height, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+    landColour(x as number, z as number, height as number, normals.getY(i)).toArray(colours, i * 3);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  const detail = grain();
+  const mesh = new THREE.Mesh(geometry, [
+    grained(new THREE.MeshLambertMaterial({ map: paintGround() }), detail),
+    grained(new THREE.MeshLambertMaterial({ vertexColors: true }), detail),
+  ]);
   mesh.receiveShadow = true;
   return mesh;
 };
@@ -163,24 +275,24 @@ const ripples = (): THREE.CanvasTexture => {
   c.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(24, 1.5);
+  texture.repeat.set(220, 2.5);
   return texture;
 };
 
 const river = (bump: THREE.Texture): THREE.Mesh => {
   const curve = new THREE.CatmullRomCurve3(
-    riverPoints().map((p) => new THREE.Vector3(p.x, 0.12, p.z)),
+    riverPoints().map((p) => new THREE.Vector3(p.x, 0.3, p.z)),
     false,
     "catmullrom",
     0.2,
   );
-  const points = curve.getPoints(260);
+  const points = curve.getSpacedPoints(900);
   const vertices: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
   points.forEach((p, i) => {
     const along = i / (points.length - 1);
-    const tangent = curve.getTangent(along);
+    const tangent = curve.getTangentAt(along);
     const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
     const width = RIVER_HALF_WIDTH * (0.85 + noise(i / 9, 3) * 0.35);
     for (const k of [width, -width]) vertices.push(p.x + side.x * k, p.y, p.z + side.z * k);
@@ -198,11 +310,12 @@ const river = (bump: THREE.Texture): THREE.Mesh => {
   const water = new THREE.Mesh(
     geometry,
     new THREE.MeshPhongMaterial({
-      color: "#5b6240",
-      specular: "#b9c7a0",
-      shininess: 60,
+      color: "#5c6e6a",
+      emissive: "#18242a",
+      specular: "#9fb4bc",
+      shininess: 120,
       bumpMap: bump,
-      bumpScale: 2.5,
+      bumpScale: 0.8,
       side: THREE.DoubleSide,
     }),
   );
@@ -255,31 +368,14 @@ const leafy = (
 };
 
 /** Overlapping clumps. Stays within the crown radius and height the rules assume. */
-const broadCrown = (): THREE.BufferGeometry => {
-  const clumps: readonly (readonly [number, number, number, number])[] = [
-    [0, 4.1, 0, 1.75],
-    [1.25, 3.5, 0.2, 1.25],
-    [-1.1, 3.6, 0.7, 1.3],
-    [-0.2, 3.4, -1.3, 1.25],
-    [0.3, 5.1, 0.2, 1.15],
-    [0.7, 4.0, 1.25, 1.05],
-  ];
-  const parts = clumps.map(([x, y, z, r], n) => {
-    const ball = new THREE.IcosahedronGeometry(r, 1);
-    const position = ball.getAttribute("position");
-    for (let i = 0; i < position.count; i++) {
-      const px = position.getX(i);
-      const py = position.getY(i);
-      const pz = position.getZ(i);
-      // Pull vertices inwards by differing amounts; equal points move equally.
-      const k = 0.68 + noise(px * 3.1 + n * 7, (py * 1.7 + pz) * 3.1) * 0.32;
-      position.setXYZ(i, px * k + x, py * k * 0.85 + y, pz * k + z);
-    }
-    ball.computeVertexNormals();
-    return leafy(ball, n, 2.2, 6.2);
-  });
-  return mergeGeometries(parts) as THREE.BufferGeometry;
-};
+const BROAD: readonly Clump[] = [
+  [0, 4.1, 0, 1.75],
+  [1.25, 3.5, 0.2, 1.25],
+  [-1.1, 3.6, 0.7, 1.3],
+  [-0.2, 3.4, -1.3, 1.25],
+  [0.3, 5.1, 0.2, 1.15],
+  [0.7, 4.0, 1.25, 1.05],
+];
 
 /** Drooping fronds around the top of the trunk. */
 const palmCrown = (): THREE.BufferGeometry => {
@@ -305,87 +401,199 @@ const palmCrown = (): THREE.BufferGeometry => {
 };
 
 const CELL = 80;
+const GREENS = ["#637f3c", "#546c34", "#74893f", "#87904a", "#4a6232"];
 
-/** Trees are grouped by area, so that only those near the screen are drawn. */
-const vegetation = (): THREE.Group => {
-  const cells = new Map<string, Tree[]>();
-  for (const tree of forest()) {
-    const key = `${Math.floor(tree.pos.x / CELL)},${Math.floor(tree.pos.z / CELL)}`;
-    cells.set(key, [...(cells.get(key) ?? []), tree]);
-  }
-  const bark = new THREE.MeshLambertMaterial({ color: "#5b4a36" });
-  const leaves = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const trunk = new THREE.CylinderGeometry(0.22, 0.42, 4.2, 6);
-  trunk.translate(0, 2.1, 0);
-  const crowns = { broad: broadCrown(), palm: palmCrown() };
-  const bush = leafy(new THREE.IcosahedronGeometry(1, 0).scale(1, 0.6, 1), 5, -0.6, 0.6);
-  const out = new THREE.Group();
-  const dummy = new THREE.Object3D();
-  const colour = new THREE.Color();
-  const greens = ["#36621f", "#2a5220", "#4d7426", "#62802c", "#23451c"];
-
-  const layer = (
-    geometry: THREE.BufferGeometry,
-    material: THREE.Material,
-    subset: readonly Tree[],
-    transform: (tree: Tree, i: number) => void,
-    tint: ((tree: Tree) => string) | null,
-  ) => {
-    if (subset.length === 0) return;
-    const mesh = new THREE.InstancedMesh(geometry, material, subset.length);
-    subset.forEach((tree, i) => {
-      transform(tree, i);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      if (tint) {
-        mesh.setColorAt(i, colour.set(tint(tree)).multiplyScalar(0.8 + tree.shade * 0.5));
-      }
-    });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    out.add(mesh);
-  };
-  const stand = (tree: Tree) => {
-    dummy.position.set(tree.pos.x, 0, tree.pos.z);
-    dummy.scale.setScalar(tree.size);
-    dummy.rotation.y = tree.shade * Math.PI * 2;
-  };
-  const green = (tree: Tree) => greens[Math.floor(tree.shade * 97) % greens.length] as string;
-
-  for (const trees of cells.values()) {
-    const broad = trees.filter((t) => !t.palm);
-    const palms = trees.filter((t) => t.palm);
-    layer(trunk, bark, trees, stand, null);
-    layer(crowns.broad, leaves, broad, stand, green);
-    layer(crowns.palm, leaves, palms, stand, () => "#6c9a2c");
-    layer(
-      bush,
-      leaves,
-      trees,
-      (tree, i) => {
-        const angle = tree.shade * 40 + i;
-        dummy.position.set(
-          tree.pos.x + Math.sin(angle) * 2.4,
-          0.4,
-          tree.pos.z + Math.cos(angle) * 2.4,
-        );
-        dummy.scale.setScalar(0.7 + tree.shade * 0.7);
-        dummy.rotation.y = angle;
-      },
-      green,
-    );
-  }
-  return out;
+type Placed = {
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.Material;
+  readonly count: number;
+  readonly place: (dummy: THREE.Object3D, i: number) => void;
+  readonly tint?: (i: number) => THREE.Color;
 };
 
-export type Terrain = { readonly object: THREE.Group; readonly animate: (dt: number) => void };
+const instances = ({ geometry, material, count, place, tint }: Placed): THREE.InstancedMesh => {
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    place(dummy, i);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    if (tint) mesh.setColorAt(i, tint(i));
+  }
+  mesh.computeBoundingSphere();
+  return mesh;
+};
+
+const cellsOf = <T extends { readonly pos: Vec }>(items: readonly T[], size: number) => {
+  const cells = new Map<string, T[]>();
+  for (const item of items) {
+    const key = `${Math.floor(item.pos.x / size)},${Math.floor(item.pos.z / size)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(item);
+    else cells.set(key, [item]);
+  }
+  return [...cells.values()];
+};
+
+const green = (shade: number): THREE.Color =>
+  new THREE.Color(GREENS[Math.floor(shade * 97) % GREENS.length] as string).multiplyScalar(
+    0.8 + shade * 0.5,
+  );
+
+/** A group of trees drawn in full when close and as simple crowns when far. */
+type Stand = {
+  readonly centre: THREE.Vector3;
+  readonly near: THREE.Group;
+  readonly far: THREE.Mesh;
+};
+
+const vegetation = (): readonly Stand[] => {
+  const bark = new THREE.MeshLambertMaterial({ color: "#5b4a36" });
+  const leaves = leafMaterial();
+  const fronds = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const trunk = new THREE.CylinderGeometry(0.22, 0.42, 4.2, 6);
+  trunk.translate(0, 2.1, 0);
+  const crowns = { broad: crownOf(BROAD, 6, 2), palm: palmCrown() };
+  const bush = crownOf([[0, 0.2, 0, 1.3]], 4, 7);
+  const simple = crownOf(
+    [
+      [0, 4, 0, 2.3],
+      [0.5, 3.4, -0.4, 1.7],
+    ],
+    3,
+    11,
+  );
+
+  return cellsOf(forest(), CELL).map((trees) => {
+    const broad = trees.filter((t) => !t.palm);
+    const palms = trees.filter((t) => t.palm);
+    const stand = (subset: readonly Tree[]) => (dummy: THREE.Object3D, i: number) => {
+      const tree = subset[i] as Tree;
+      dummy.position.set(tree.pos.x, groundHeight(tree.pos), tree.pos.z);
+      dummy.scale.setScalar(tree.size);
+      dummy.rotation.y = tree.shade * Math.PI * 2;
+    };
+    const shadeOf = (subset: readonly Tree[]) => (i: number) => green((subset[i] as Tree).shade);
+    const near = [
+      instances({ geometry: trunk, material: bark, count: trees.length, place: stand(trees) }),
+      instances({
+        geometry: crowns.broad,
+        material: leaves,
+        count: broad.length,
+        place: stand(broad),
+        tint: shadeOf(broad),
+      }),
+      instances({
+        geometry: crowns.palm,
+        material: fronds,
+        count: palms.length,
+        place: stand(palms),
+        tint: () => new THREE.Color("#8aa648"),
+      }),
+      instances({
+        geometry: bush,
+        material: leaves,
+        count: trees.length,
+        place: (dummy, i) => {
+          const tree = trees[i] as Tree;
+          const angle = tree.shade * 40 + i;
+          const pos = {
+            x: tree.pos.x + Math.sin(angle) * 2.4,
+            z: tree.pos.z + Math.cos(angle) * 2.4,
+          };
+          dummy.position.set(pos.x, groundHeight(pos) + 0.4, pos.z);
+          dummy.scale.setScalar(0.7 + tree.shade * 0.7);
+          dummy.rotation.y = angle;
+        },
+        tint: shadeOf(trees),
+      }),
+    ];
+    for (const mesh of near) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+    const far = instances({
+      geometry: simple,
+      material: leaves,
+      count: trees.length,
+      place: stand(trees),
+      tint: shadeOf(trees),
+    });
+    const centre = trees
+      .reduce((sum, t) => sum.add(new THREE.Vector3(t.pos.x, 0, t.pos.z)), new THREE.Vector3())
+      .divideScalar(trees.length);
+    return { centre, near: new THREE.Group().add(...near), far };
+  });
+};
+
+/** Simple crowns covering the hills around the mission area. */
+const outerForest = (): THREE.Group => {
+  const spacing = 10;
+  const reach = 70;
+  const places: { pos: Vec; shade: number }[] = [];
+  const roll = scatter(41);
+  for (let i = -reach; i <= reach; i++) {
+    for (let j = -reach; j <= reach; j++) {
+      const pos = { x: i * spacing + (roll() - 0.5) * 9, z: j * spacing + (roll() - 0.5) * 9 };
+      const shade = roll();
+      const inside = Math.max(Math.abs(pos.x), Math.abs(pos.z)) < 298;
+      if (inside || riverDistance(pos) < RIVER_HALF_WIDTH + 5) continue;
+      if (noise(pos.x / 70, pos.z / 70 + 8) + shade < 0.75 || groundHeight(pos) > 110) continue;
+      places.push({ pos, shade });
+    }
+  }
+  const crown = leafy(new THREE.IcosahedronGeometry(4, 1).scale(1, 0.8, 1), 3, -3, 3);
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  return new THREE.Group().add(
+    ...cellsOf(places, 200).map((cell) =>
+      instances({
+        geometry: crown,
+        material,
+        count: cell.length,
+        place: (dummy, i) => {
+          const { pos, shade } = cell[i] as (typeof places)[number];
+          dummy.position.set(pos.x, groundHeight(pos) + 2, pos.z);
+          dummy.scale.setScalar(0.7 + shade * 0.8);
+          dummy.rotation.y = shade * 9;
+        },
+        tint: (i) => green((cell[i] as (typeof places)[number]).shade),
+      }),
+    ),
+  );
+};
+
+export type Terrain = {
+  readonly object: THREE.Group;
+  /** Moves the water and chooses how much detail each stand of trees needs from here. */
+  readonly update: (dt: number, eye: THREE.Vector3) => void;
+  /** Draws less, for slow machines. */
+  readonly reduce: () => void;
+};
 
 export const buildTerrain = (): Terrain => {
   const bump = ripples();
+  const stands = vegetation();
+  const surround = outerForest();
+  let detailRange = 190;
   return {
-    object: new THREE.Group().add(ground(), river(bump), bridges(), vegetation()),
-    animate: (dt) => {
+    object: new THREE.Group().add(
+      ground(),
+      river(bump),
+      bridges(),
+      surround,
+      ...stands.flatMap((s) => [s.near, s.far]),
+    ),
+    update: (dt, eye) => {
       bump.offset.x -= dt * 0.12;
+      for (const stand of stands) {
+        const close = Math.hypot(eye.x - stand.centre.x, eye.z - stand.centre.z) < detailRange;
+        stand.near.visible = close;
+        stand.far.visible = !close;
+      }
+    },
+    reduce: () => {
+      detailRange = 70;
+      surround.visible = false;
     },
   };
 };

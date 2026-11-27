@@ -7,29 +7,40 @@
     <link rel="icon" href="data:," />
   </head>
   <body>
-    <canvas id="view" aria-label="Game view"></canvas>
+    <canvas id="view" aria-label="Flight view"></canvas>
+    <div id="cockpit" aria-hidden="true"></div>
+    <div id="symbology">
+      <div id="compass"><div id="tape" aria-hidden="true"></div><output id="heading"></output></div>
+      <div class="readout" id="airspeed">IAS<output id="speed"></output>KT</div>
+      <div class="readout" id="height">
+        RAD ALT<output id="altitude"></output>FT<small id="selected"></small><em id="cover"></em>
+      </div>
+      <div id="boresight" aria-hidden="true"></div>
+      <div id="target" hidden><i class="lock-box"></i><span class="lock-label" id="target-name"></span></div>
+    </div>
     <div class="panel" id="goal">
       <span id="arrow" aria-hidden="true"></span>
-      <strong id="objective"></strong>
-      <span id="range"></span>
+      <div><strong id="objective"></strong><span id="range"></span></div>
     </div>
     <canvas id="minimap" width="440" height="440" aria-label="Radar map"></canvas>
     <div id="message" role="status"></div>
     <div class="panel" id="gauges">
-      <div class="gauge" id="height">Height<span><i></i></span><b></b></div>
-      <div class="gauge" id="armour">Armour<span><i></i></span><b></b></div>
+      <div class="gauge" id="armour">Airframe<span><i></i></span><b></b></div>
       <div class="gauge" id="fuel">Fuel<span><i></i></span><b></b></div>
       <div class="gauge" id="cannon">Cannon<span><i></i></span><b></b></div>
       <div class="gauge" id="rocket">Rockets<span><i></i></span><b></b></div>
       <div class="gauge" id="missile">Missiles<span><i></i></span><b></b></div>
-      <div id="tally"><span id="seats"></span><span id="lives"></span><span id="score"></span></div>
+      <div id="tally"><span id="seats"></span><span id="lives"></span></div>
     </div>
+    <div class="panel" id="camera"></div>
     <section class="screen" id="title">
       <h1>CANOPY RAID</h1>
+      <p class="kicker">Helicopter mission simulation</p>
       <p>
         An armed group holds four captives deep in the jungle. Blind its radar, break open the
         prison camp, fly the captives home and level the command post. Missile sites reach much
-        further while the radar stands. Fly high to escape rifles; dive low to hide from missiles and to winch.
+        further while the radar stands. Fly high to escape rifles; dive low to hide from missiles
+        and to winch.
       </p>
       <dl>
         <dt>W / S or ↑ / ↓</dt><dd>Fly forwards and back</dd>
@@ -40,6 +51,7 @@
         <dt>J or Z</dt><dd>Rockets</dd>
         <dt>K or X</dt><dd>Guided missiles</dd>
         <dt>Hover slowly</dt><dd>Winch up supplies and people</dd>
+        <dt>C</dt><dd>Change view: chase, cockpit, overhead</dd>
         <dt>M</dt><dd>Mission map</dd>
         <dt>P</dt><dd>Pause</dd>
         <dt>N</dt><dd>Sound on or off</dd>
@@ -54,7 +66,10 @@
       <h2>Mission map</h2>
       <canvas id="big-map" width="900" height="900" aria-label="Mission map"></canvas>
       <ol id="objective-list"></ol>
-      <p>White: base. Red: guns. Pink: targets. Yellow: fuel. Pale: ammunition. Blue: armour.</p>
+      <p>
+        North is up. White: base. Red: guns. Pink: targets. Yellow: fuel. Pale: ammunition. Blue:
+        repairs.
+      </p>
       <p class="prompt">Press M to return</p>
     </section>
     <section class="screen" id="end">

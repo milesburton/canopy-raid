@@ -5,7 +5,7 @@ const materials = new Map<string, THREE.MeshLambertMaterial>();
 const paint = (colour: string): THREE.MeshLambertMaterial => {
   const found = materials.get(colour);
   if (found) return found;
-  const made = new THREE.MeshLambertMaterial({ color: colour, flatShading: true });
+  const made = new THREE.MeshLambertMaterial({ color: colour });
   materials.set(colour, made);
   return made;
 };
@@ -37,59 +37,104 @@ const named = <T extends THREE.Object3D>(name: string, object: T): T => {
   return object;
 };
 
-/** The player's aircraft, nose towards +z. */
+const ball = (radius: number, colour: string, at: Place, stretch: Place = [1, 1, 1]) => {
+  const m = mesh(new THREE.SphereGeometry(radius, 16, 12), colour, at);
+  m.scale.set(...stretch);
+  return m;
+};
+/** A tapered tube lying along z, narrowing towards -z. */
+const boom = (front: number, back: number, length: number, colour: string, at: Place) => {
+  const m = mesh(new THREE.CylinderGeometry(front, back, length, 12), colour, at);
+  m.rotation.x = Math.PI / 2;
+  return m;
+};
+/** The faint circle that turning blades appear to sweep. */
+const sweep = (radius: number): THREE.Mesh =>
+  new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 36),
+    new THREE.MeshBasicMaterial({
+      color: "#15180f",
+      transparent: true,
+      opacity: 0.13,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+
+/** The player's aircraft, a generic two-seat attack helicopter with its nose towards +z. */
 export const helicopter = (): THREE.Group => {
-  const body = "#9aa35c";
-  const dark = "#3a4130";
-  const nose = mesh(new THREE.ConeGeometry(0.85, 1.8, 6), body, [0, -0.1, 3]);
-  nose.rotation.x = Math.PI / 2;
+  const body = "#656c4c";
+  const panel = "#555c40";
+  const dark = "#2c3026";
+  const glass = "#233a46";
+  const disc = sweep(5.2);
+  disc.rotation.x = Math.PI / 2;
   const rotor = named(
     "rotor",
-    group(box([9.5, 0.08, 0.45], dark, [0, 0, 0]), box([0.45, 0.08, 9.5], dark, [0, 0, 0])),
+    group(
+      disc,
+      box([10.4, 0.05, 0.3], dark, [0, 0, 0]),
+      box([0.3, 0.05, 10.4], dark, [0, 0, 0]),
+      tube(0.3, 0.3, dark, [0, 0, 0]),
+    ),
   );
-  rotor.position.y = 1.65;
+  rotor.position.y = 1.85;
+  const fan = sweep(1.15);
+  fan.rotation.y = Math.PI / 2;
   const tail = named(
     "tail",
-    group(box([0.08, 2.2, 0.25], dark, [0, 0, 0]), box([0.08, 0.25, 2.2], dark, [0, 0, 0])),
+    group(fan, box([0.06, 2.2, 0.18], dark, [0, 0, 0]), box([0.06, 0.18, 2.2], dark, [0, 0, 0])),
   );
-  tail.position.set(0.35, 0.5, -5.2);
-  const guns = [-1, 1].flatMap((side) => [
-    tube(0.34, 1.7, dark, [side * 2, -0.45, 0.4]),
-    tube(0.16, 1.9, "#b9b9a8", [side * 1.35, -0.5, 0.5]),
+  tail.position.set(0.38, 0.9, -6.1);
+  const sides = [-1, 1] as const;
+  const stores = sides.flatMap((side) => [
+    boom(0.34, 0.34, 1.7, dark, [side * 2.05, -0.55, 0.3]),
+    ...[-0.14, 0.14].map((x) => boom(0.09, 0.09, 1.8, "#a9aa9c", [side * 2.7 + x, -0.5, 0.35])),
+    boom(0.38, 0.42, 2.3, panel, [side * 0.78, 0.72, -0.5]),
+    boom(0.22, 0.22, 0.2, "#15160f", [side * 0.78, 0.72, -1.72]),
   ]);
-  for (const pod of guns) pod.rotation.x = Math.PI / 2;
-  const skids = [-1, 1].flatMap((side) => [
-    box([0.18, 0.18, 4], dark, [side * 1.1, -1.5, 0.3]),
-    box([0.12, 0.9, 0.12], dark, [side * 0.95, -1.05, 1.2]),
-    box([0.12, 0.9, 0.12], dark, [side * 0.95, -1.05, -0.6]),
+  const skids = sides.flatMap((side) => [
+    boom(0.09, 0.09, 4.2, dark, [side * 1.15, -1.55, 0.4]),
+    box([0.1, 0.85, 0.12], dark, [side * 0.95, -1.15, 1.5]),
+    box([0.1, 0.85, 0.12], dark, [side * 0.95, -1.15, -0.6]),
   ]);
   return group(
-    box([1.7, 1.5, 4.2], body, [0, 0, 0]),
-    nose,
-    box([1.15, 0.7, 1.5], "#8fd0e0", [0, 0.75, 1.5]),
-    box([0.55, 0.55, 3.8], body, [0, 0.25, -3.7]),
-    box([0.18, 1.6, 0.9], body, [0, 1, -5.3]),
-    box([2.4, 0.14, 0.6], body, [0, 0.3, -4.6]),
-    box([5, 0.16, 0.9], body, [0, -0.2, 0.2]),
-    tube(0.18, 0.8, dark, [0, 1.25, 0]),
-    ...guns,
+    ball(1, body, [0, 0, 0.7], [0.78, 0.98, 2.9]),
+    // Two cockpits, one stepped above the other.
+    ball(0.62, glass, [0, 0.55, 2.35], [0.82, 0.8, 1.25]),
+    ball(0.66, glass, [0, 0.86, 1.15], [0.86, 0.85, 1.25]),
+    ball(0.34, dark, [0, -0.5, 3.35]),
+    tube(0.22, 0.3, dark, [0, -0.95, 2.4]),
+    boom(0.08, 0.08, 1.6, "#15160f", [0, -1.05, 3.1]),
+    box([1.15, 0.6, 2.3], panel, [0, 0.85, -0.5]),
+    boom(0.52, 0.2, 4.9, body, [0, 0.28, -3.9]),
+    box([0.14, 2, 0.85], body, [0, 1.05, -6.05]),
+    box([2.5, 0.1, 0.65], panel, [0, 0.28, -5.1]),
+    box([5.7, 0.14, 0.95], panel, [0, -0.28, 0.2]),
+    tube(0.17, 0.75, dark, [0, 1.45, 0]),
+    ...stores,
     ...skids,
     rotor,
     tail,
   );
 };
 
+const capsule = (radius: number, length: number, colour: string, at: Place) =>
+  mesh(new THREE.CapsuleGeometry(radius, length, 3, 8), colour, at);
+
 const person = (shirt: string): THREE.Group =>
   group(
-    box([0.55, 0.9, 0.35], "#33312a", [0, 0.45, 0]),
-    box([0.75, 0.9, 0.45], shirt, [0, 1.35, 0]),
-    mesh(new THREE.IcosahedronGeometry(0.34, 0), "#8a5a3c", [0, 2.1, 0]),
+    ...[-0.17, 0.17].map((x) => capsule(0.13, 0.72, "#33312a", [x, 0.5, 0])),
+    capsule(0.3, 0.5, shirt, [0, 1.4, 0]),
+    ...[-0.4, 0.4].map((x) => capsule(0.09, 0.65, shirt, [x, 1.38, 0])),
+    ball(0.23, "#8a5a3c", [0, 2.12, 0]),
+    ball(0.25, "#3a3a2c", [0, 2.22, 0], [1, 0.6, 1]),
   );
 
 /** Weapons that turn are in a child named "turret". */
 const UNIT_MODELS: Readonly<Record<UnitKind, () => THREE.Group>> = {
   rifleman: () => {
-    const figure = person("#7a2f24");
+    const figure = person("#4f4a32");
     figure.add(box([0.12, 0.12, 1.3], "#111111", [0.35, 1.4, 0.5]));
     const turret = named("turret", group(figure));
     turret.scale.setScalar(1.25);
@@ -113,7 +158,7 @@ const UNIT_MODELS: Readonly<Record<UnitKind, () => THREE.Group>> = {
     const rail = (x: number) => {
       const missile = group(
         tube(0.28, 3.4, "#d8d8d0", [0, 0, 0]),
-        mesh(new THREE.ConeGeometry(0.28, 0.7, 8), "#c0392b", [0, 2.05, 0]),
+        mesh(new THREE.ConeGeometry(0.28, 0.7, 8), "#8d8a7e", [0, 2.05, 0]),
       );
       missile.rotation.x = Math.PI / 3;
       missile.position.set(x, 0.5, 0);
@@ -164,15 +209,15 @@ const UNIT_MODELS: Readonly<Record<UnitKind, () => THREE.Group>> = {
     );
   },
   command: () => {
-    const roof = mesh(new THREE.ConeGeometry(6.4, 2.8, 4), "#7c3a2a", [0, 6.2, 0]);
+    const roof = mesh(new THREE.ConeGeometry(6.4, 2.2, 4), "#6c6f68", [0, 5.9, 0]);
     roof.rotation.y = Math.PI / 4;
-    const windows = [-2.6, 0, 2.6].map((x) => box([1.2, 1.2, 0.2], "#ffd36b", [x, 2.8, -4.05]));
+    const windows = [-2.6, 0, 2.6].map((x) => box([1.2, 1.2, 0.2], "#1f2a30", [x, 2.8, -4.05]));
     return group(
       box([9, 4.8, 8], "#a89a74", [0, 2.4, 0]),
       roof,
       ...windows,
       tube(0.12, 5, "#333333", [4.6, 7.2, -3.6]),
-      box([2.4, 1.4, 0.1], "#b3202a", [5.8, 9, -3.6]),
+      box([2.4, 1.4, 0.1], "#7a2a26", [5.8, 9, -3.6]),
     );
   },
   cage: () => {
@@ -228,14 +273,24 @@ export const pickupModel = (kind: PickupKind): THREE.Group => {
         [-0.8, -0.5],
         [0.8, -0.3],
         [0, 0.8],
-      ].map(([x, z]) => tube(0.7, 1.7, "#d9b21f", [x as number, 0.85, z as number], 10)),
+      ].map(([x, z]) => tube(0.7, 1.7, "#8a7a32", [x as number, 0.85, z as number], 10)),
     );
   }
-  return kind === "ammo" ? crate("#3f5f2e", "#f2f2e6") : crate("#2f5f9e", "#bfe3ff");
+  return kind === "ammo" ? crate("#4a5334", "#d8d6c4") : crate("#4a5a68", "#d8d6c4");
 };
 
 export const wreck = (radius: number): THREE.Group => {
-  const scorch = tube(radius * 1.2, 0.1, "#1c1a14", [0, 0.2, 0], 10);
+  const scorch = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 1.3, 24),
+    new THREE.MeshLambertMaterial({
+      color: "#1c1812",
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    }),
+  );
+  scorch.rotation.x = -Math.PI / 2;
+  scorch.position.y = 0.2;
   const rubble = Array.from({ length: 6 }, (_, i) => {
     const a = (i / 6) * Math.PI * 2;
     const piece = box([radius * 0.5, radius * 0.25, radius * 0.35], "#34302a", [
