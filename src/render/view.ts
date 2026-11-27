@@ -4,7 +4,8 @@ import { BASE } from "../sim/mission.ts";
 import { ALTITUDE, UNITS } from "../sim/rules.ts";
 import type { Shot, ShotKind, State } from "../sim/types.ts";
 import { lockOn } from "../sim/weapons.ts";
-import { basePad, helicopter, pickupModel, unitModel, wreck } from "./models.ts";
+import { buildBase } from "./base.ts";
+import { helicopter, pickupModel, unitModel, wreck } from "./models.ts";
 import { buildTerrain } from "./terrain.ts";
 
 const VIEW_HALF_HEIGHT = 38;
@@ -32,19 +33,20 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#1d3a1c");
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 600);
 
-  scene.add(new THREE.HemisphereLight("#dff1ff", "#3b4a26", 1.5));
-  const sun = new THREE.DirectionalLight("#fff0cf", 1.9);
+  scene.add(new THREE.HemisphereLight("#cfe6ff", "#54502f", 1.7));
+  const sun = new THREE.DirectionalLight("#ffe6bd", 2.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, far: 300 });
   scene.add(sun, sun.target);
 
-  const pad = basePad();
-  pad.position.set(BASE.x, 0, BASE.z);
   const heli = helicopter();
   heli.scale.setScalar(1.3);
   const cable = new THREE.Line(
@@ -77,7 +79,8 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   marker.scale.setScalar(1.6);
   // Stays visible through the canopy.
   (marker.material as THREE.Material).depthTest = false;
-  scene.add(buildTerrain(), pad, heli, cable, plumb, marker, reticle, winchRing);
+  const terrain = buildTerrain();
+  scene.add(terrain.object, buildBase(), heli, cable, plumb, marker, reticle, winchRing);
 
   const units = new Map<number, THREE.Group>();
   const pickups = new Map<number, THREE.Group>();
@@ -212,6 +215,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     },
     render: (state, dt) => {
       clock += dt;
+      terrain.animate(dt);
       sync(
         units,
         state.units,

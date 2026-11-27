@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { floorAt, forest } from "../src/sim/forest.ts";
+import { STRUCTURES, toWorld } from "../src/sim/base.ts";
+import { floorAt, forest, riverDistance, roadCrossings } from "../src/sim/forest.ts";
 import { descendHint, fly, lowEnough, winch } from "../src/sim/heli.ts";
 import { BASE } from "../src/sim/mission.ts";
 import { ALTITUDE, HELI, WINCH, WORLD_HALF } from "../src/sim/rules.ts";
@@ -118,5 +119,28 @@ describe("height in combat", () => {
     };
     const after = shots({ ...base, shots: [missile] }, DT);
     expect(after.shots[0]?.vel).toEqual(missile.vel);
+  });
+});
+
+describe("the base", () => {
+  it("keeps the landing pad clear", () => {
+    for (let a = 0; a < Math.PI * 2; a += 0.4) {
+      const edge = { x: BASE.x + Math.sin(a) * 8.5, z: BASE.z + Math.cos(a) * 8.5 };
+      expect(floorAt(edge)).toBe(ALTITUDE.min);
+    }
+  });
+
+  it("holds aircraft above its buildings", () => {
+    const tower = STRUCTURES.find((s) => s.kind === "tower");
+    const pos = toWorld(tower?.x ?? 0, tower?.z ?? 0);
+    expect(floorAt(pos)).toBeGreaterThanOrEqual((tower?.height ?? 0) + ALTITUDE.clearance);
+  });
+});
+
+describe("tracks", () => {
+  it("bridges the river where a track crosses it", () => {
+    const crossings = roadCrossings();
+    expect(crossings.length).toBeGreaterThan(0);
+    for (const c of crossings) expect(riverDistance(c.pos)).toBeLessThan(0.001);
   });
 });

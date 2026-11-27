@@ -1,5 +1,6 @@
-import { random, segmentDistance, vec } from "./math.ts";
-import { BASE, newGame, SITES } from "./mission.ts";
+import { obstacles, PERIMETER, toWorld } from "./base.ts";
+import { bearing, random, segmentDistance, vec } from "./math.ts";
+import { newGame, SITES } from "./mission.ts";
 import { ALTITUDE } from "./rules.ts";
 import type { Vec } from "./types.ts";
 
@@ -40,10 +41,41 @@ export const noise = (x: number, z: number): number => {
   );
 };
 
+/** Dirt tracks from the base gate to each site. */
+export const ROADS: readonly (readonly Vec[])[] = [
+  [toWorld(0, PERIMETER + 2), vec(-118, -100), vec(-112, -35), vec(-110, 4)],
+  [vec(-118, -100), vec(-65, -86), vec(10, -92), vec(46, -106)],
+  [vec(10, -92), vec(24, -30), vec(34, 14), vec(40, 32)],
+  [vec(52, 62), vec(96, 76), vec(124, 114)],
+];
+
+const cross = (a: Vec, b: Vec, c: Vec, d: Vec): Vec | null => {
+  const r = vec(b.x - a.x, b.z - a.z);
+  const s = vec(d.x - c.x, d.z - c.z);
+  const denominator = r.x * s.z - r.z * s.x;
+  if (denominator === 0) return null;
+  const t = ((c.x - a.x) * s.z - (c.z - a.z) * s.x) / denominator;
+  const u = ((c.x - a.x) * r.z - (c.z - a.z) * r.x) / denominator;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? vec(a.x + r.x * t, a.z + r.z * t) : null;
+};
+
+/** Where a track meets the river, and so needs a bridge. */
+export const roadCrossings = (): readonly { pos: Vec; heading: number }[] =>
+  ROADS.flatMap((road) =>
+    road.slice(1).flatMap((end, i) => {
+      const start = road[i] as Vec;
+      return RIVER.slice(1).flatMap((to, j) => {
+        const pos = cross(start, end, RIVER[j] as Vec, to);
+        return pos ? [{ pos, heading: bearing(start, end) }] : [];
+      });
+    }),
+  );
+
 /** Places where trees would hide something the player needs to see. */
 const clearOfPlay = (): ((p: Vec) => boolean) => {
   const game = newGame();
   const spots = [...game.units, ...game.pickups].map((e) => e.pos);
+  const tracks = ROADS.flatMap((road) => road.slice(1).map((b, i) => [road[i] as Vec, b] as const));
   const routes = game.units.flatMap((u) =>
     u.route.map((a, i) => [a, u.route[(i + 1) % u.route.length] as Vec] as const),
   );
@@ -52,7 +84,7 @@ const clearOfPlay = (): ((p: Vec) => boolean) => {
     SITES.every((s) => Math.hypot(p.x - s.pos.x, p.z - s.pos.z) > s.radius) &&
     spots.every((s) => Math.hypot(p.x - s.x, p.z - s.z) > 9) &&
     routes.every(([a, b]) => segmentDistance(p, a, b) > 7) &&
-    Math.hypot(p.x - BASE.x, p.z - BASE.z) > 24;
+    tracks.every(([a, b]) => segmentDistance(p, a, b) > 4.5);
 };
 
 export type Tree = {
@@ -103,7 +135,7 @@ export const forest = (): readonly Tree[] => {
   return planted;
 };
 
-/** The lowest an aircraft can be at a spot without striking the canopy. */
+/** The lowest an aircraft can be at a spot without striking trees or buildings. */
 export const floorAt = (p: Vec): number => {
   forest();
   let floor: number = ALTITUDE.min;
@@ -117,6 +149,10 @@ export const floorAt = (p: Vec): number => {
         floor = Math.max(floor, top + ALTITUDE.clearance);
       }
     }
+  }
+  for (const o of obstacles) {
+    if (Math.hypot(p.x - o.pos.x, p.z - o.pos.z) > o.radius) continue;
+    floor = Math.max(floor, o.height + ALTITUDE.clearance);
   }
   return floor;
 };

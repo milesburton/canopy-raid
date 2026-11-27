@@ -12,18 +12,22 @@ const paint = (colour: string): THREE.MeshLambertMaterial => {
 
 type Place = readonly [number, number, number];
 
-const mesh = (geometry: THREE.BufferGeometry, colour: string, [x, y, z]: Place): THREE.Mesh => {
+export const mesh = (
+  geometry: THREE.BufferGeometry,
+  colour: string,
+  [x, y, z]: Place,
+): THREE.Mesh => {
   const m = new THREE.Mesh(geometry, paint(colour));
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
 };
-const box = (size: Place, colour: string, at: Place) =>
+export const box = (size: Place, colour: string, at: Place) =>
   mesh(new THREE.BoxGeometry(...size), colour, at);
-const tube = (radius: number, height: number, colour: string, at: Place, sides = 8) =>
+export const tube = (radius: number, height: number, colour: string, at: Place, sides = 8) =>
   mesh(new THREE.CylinderGeometry(radius, radius, height, sides), colour, at);
-const group = (...parts: THREE.Object3D[]): THREE.Group => {
+export const group = (...parts: THREE.Object3D[]): THREE.Group => {
   const g = new THREE.Group();
   if (parts.length > 0) g.add(...parts);
   return g;
@@ -228,22 +232,6 @@ export const pickupModel = (kind: PickupKind): THREE.Group => {
     );
   }
   return kind === "ammo" ? crate("#3f5f2e", "#f2f2e6") : crate("#2f5f9e", "#bfe3ff");
-};
-
-export const basePad = (): THREE.Group => {
-  const ring = mesh(new THREE.RingGeometry(7.5, 8.6, 32), "#f2f2e6", [0, 0.3, 0]);
-  ring.rotation.x = -Math.PI / 2;
-  const tent = mesh(new THREE.ConeGeometry(4, 3, 4), "#6f7f52", [-13, 1.5, 4]);
-  tent.rotation.y = Math.PI / 4;
-  return group(
-    tube(8.8, 0.2, "#55584f", [0, 0.1, 0], 32),
-    ring,
-    box([1, 0.1, 6], "#f2f2e6", [-2, 0.3, 0]),
-    box([1, 0.1, 6], "#f2f2e6", [2, 0.3, 0]),
-    box([4, 0.1, 1], "#f2f2e6", [0, 0.3, 0]),
-    tent,
-    box([3, 1.6, 2], "#4f5b38", [-10, 0.8, -8]),
-  );
 };
 
 export const wreck = (radius: number): THREE.Group => {

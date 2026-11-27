@@ -8,7 +8,7 @@ export const BASE: Vec = vec(-150, -150);
 export type Site = { readonly name: string; readonly pos: Vec; readonly radius: number };
 
 export const SITES: readonly Site[] = [
-  { name: "Forward base", pos: BASE, radius: 20 },
+  { name: "Forward base", pos: BASE, radius: 39 },
   { name: "East radar", pos: vec(-110, 20), radius: 18 },
   { name: "West radar", pos: vec(60, -110), radius: 18 },
   { name: "Prison camp", pos: vec(40, 50), radius: 22 },

@@ -38,6 +38,14 @@ Height matters. Rifles and truck guns cannot reach above the gun ceiling, missil
 see or follow a low aircraft, flak reaches everywhere, and you must be low to winch or land. Trees
 push the aircraft up, so find a clearing to get right down.
 
+## Scenery
+
+The forward base has earth-filled barrier walls with a gate, corner watchtowers, a landing pad, a
+hangar, tents, a command post and mast, containers, fuel bladders, trucks and a parked
+helicopter. Its buildings and the trees are obstacles that hold the aircraft up. Tracks and bridges
+link the sites. The layout is generic and invented: it is not a real place or installation, and this
+is a game, not a validated training simulator.
+
 ## Layout
 
 - `src/sim/`: game rules as pure functions of state, input and time step. Tuning is in `rules.ts`.
