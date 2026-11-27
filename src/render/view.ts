@@ -163,6 +163,30 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     }
   };
 
+  let timed = 0;
+  let frames = 0;
+  let reduced = false;
+  /** Slow machines lose tree shadows and fine resolution, which costs the most to draw. */
+  const watchSpeed = (dt: number) => {
+    if (reduced || dt <= 0) return;
+    timed += dt;
+    frames += 1;
+    if (timed < 3 || frames < 10) return;
+    if (timed / frames > 1 / 30) {
+      reduced = true;
+      terrain.object.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) object.castShadow = false;
+      });
+      renderer.setPixelRatio(1);
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      canvas.dataset.detail = "reduced";
+    }
+    timed = 0;
+    frames = 0;
+  };
+
   return {
     effects: (state) => {
       for (const event of state.events) {
@@ -215,6 +239,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     },
     render: (state, dt) => {
       clock += dt;
+      watchSpeed(dt);
       terrain.animate(dt);
       sync(
         units,

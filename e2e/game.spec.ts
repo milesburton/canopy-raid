@@ -10,6 +10,8 @@ const collectErrors = (page: Page): string[] => {
 };
 
 test("takes off, flies, uses ammunition and opens the map", async ({ page }) => {
+  // Test machines have no graphics card, so every frame is slow.
+  test.setTimeout(240_000);
   const errors = collectErrors(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "CANOPY RAID" })).toBeVisible();
@@ -27,7 +29,7 @@ test("takes off, flies, uses ammunition and opens the map", async ({ page }) => 
   await page.screenshot({ path: "test-results/flying.png" });
   await expect(page.locator("#height b")).toHaveText("10");
   await page.keyboard.down("KeyR");
-  await expect(page.locator("#height b")).toHaveText("24");
+  await expect(page.locator("#height b")).toHaveText("24", { timeout: 90_000 });
   await page.screenshot({ path: "test-results/high.png" });
   await page.keyboard.up("KeyR");
   await page.keyboard.press("KeyM");
@@ -39,13 +41,13 @@ test("takes off, flies, uses ammunition and opens the map", async ({ page }) => 
 });
 
 test("the demo pilot completes the mission in the browser", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(420_000);
   const errors = collectErrors(page);
   await page.goto("/?demo&speed=12");
-  await expect(page.locator("#objective")).toContainText("captives", { timeout: 90_000 });
+  await expect(page.locator("#objective")).toContainText("captives", { timeout: 180_000 });
   await page.screenshot({ path: "test-results/rescue.png" });
   await expect(page.getByRole("heading", { name: "Mission complete" })).toBeVisible({
-    timeout: 90_000,
+    timeout: 180_000,
   });
   await page.screenshot({ path: "test-results/complete.png" });
   expect(errors).toEqual([]);
