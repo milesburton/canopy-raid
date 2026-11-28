@@ -10,8 +10,8 @@ import {
   segmentDistance,
   vec,
 } from "./math.ts";
-import { ALTITUDE, HELI, UNITS, WEAPONS } from "./rules.ts";
-import type { GameEvent, Input, PlayerWeapon, Shot, State, Unit, Vec } from "./types.ts";
+import { ALTITUDE, GUNNER_LEAD, HELI, UNITS, WEAPONS } from "./rules.ts";
+import type { GameEvent, Input, PlayerWeapon, Shot, ShotKind, State, Unit, Vec } from "./types.ts";
 
 /** The unit a weapon would lock onto: nearest the nose, within its cone and reach. */
 export const lockOn = (state: State, weapon: PlayerWeapon): Unit | undefined => {
@@ -62,12 +62,9 @@ const fireOne = (state: State, input: Input, weapon: PlayerWeapon, dt: number): 
 export const playerFire = (state: State, input: Input, dt: number): State =>
   fireOne(fireOne(fireOne(state, input, "cannon", dt), input, "rocket", dt), input, "missile", dt);
 
-/** Share of the aircraft's movement that gunners allow for. */
-const LEAD = 0.7;
-
 const radarStanding = (state: State): boolean => state.units.some((u) => u.kind === "radar");
 
-const patrol = (unit: Unit, dt: number): Unit => {
+export const patrol = (unit: Unit, dt: number): Unit => {
   const goal = unit.route[unit.leg];
   const { speed } = UNITS[unit.kind];
   if (!goal || speed === 0) return unit;
@@ -92,7 +89,7 @@ export const enemies = (state: State, dt: number): State => {
     if (!reachable || distance(unit.pos, pos) > range) return { ...unit, cooldown: cooling };
     // Gunners lead a moving target; guided missiles steer for themselves.
     const flight = weapon.homing > 0 ? 0 : distance(unit.pos, state.heli.pos) / weapon.speed;
-    const aim = bearing(unit.pos, add(state.heli.pos, scale(state.heli.vel, flight * LEAD)));
+    const aim = bearing(unit.pos, add(state.heli.pos, scale(state.heli.vel, flight * GUNNER_LEAD)));
     if (cooling > 0) return { ...unit, aim, cooldown: cooling };
     const [roll, next] = random(seed);
     seed = next;
@@ -171,6 +168,17 @@ export const damageUnits = (state: State, damage: ReadonlyMap<number, number>): 
   };
 };
 
+/**
+ * Heights at which an enemy round can strike the aircraft: the same band its weapon engages.
+ * Rifle rounds fall short of an aircraft that has climbed out of reach, and a missile that has
+ * lost its lock passes over one that has dived below the radar.
+ */
+const reaches = (kind: ShotKind, altitude: number): boolean =>
+  Object.values(UNITS).some(
+    ({ weapon }) =>
+      weapon?.shot === kind && altitude >= weapon.minAltitude && altitude <= weapon.maxAltitude,
+  );
+
 /** Moves every shot, resolving whatever it passes through on the way. */
 export const shots = (state: State, dt: number): State => {
   const survivors: Shot[] = [];
@@ -182,9 +190,12 @@ export const shots = (state: State, dt: number): State => {
     const to = add(shot.pos, scale(shot.vel, dt));
     const ttl = shot.ttl - dt;
     if (shot.side === "enemy") {
-      if (segmentDistance(state.heli.pos, shot.pos, to) <= HELI.radius) {
+      const struck =
+        reaches(shot.kind, state.heli.altitude) &&
+        segmentDistance(state.heli.pos, shot.pos, to) <= HELI.radius;
+      if (struck) {
         armour -= shot.damage;
-        events.push({ type: "hit", pos: state.heli.pos });
+        events.push({ type: "hit", pos: state.heli.pos, target: "heli" });
       } else if (ttl > 0) survivors.push({ ...shot, pos: to, ttl });
       continue;
     }
@@ -202,7 +213,7 @@ export const shots = (state: State, dt: number): State => {
     );
     for (const u of blast) damage.set(u.id, (damage.get(u.id) ?? 0) + shot.damage);
     if (spec.splash > 0) events.push({ type: "explosion", pos: impact, size: spec.splash / 2 });
-    else if (struck) events.push({ type: "hit", pos: impact });
+    else if (struck) events.push({ type: "hit", pos: impact, target: "ground" });
   }
   return damageUnits(
     {

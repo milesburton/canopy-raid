@@ -111,8 +111,8 @@ export const createAudio = () => {
       drone.frequency.value = 96;
       prop = voice(drone, 420);
     },
-    toggleMute: () => {
-      muted = !muted;
+    setMuted: (on: boolean) => {
+      muted = on;
       if (master) master.gain.value = muted ? 0 : 0.6;
     },
     rotor: (on: boolean) => {

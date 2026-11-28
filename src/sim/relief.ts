@@ -53,15 +53,35 @@ const openness = (p: Vec): number => {
   return open;
 };
 
+/** Distance beyond the mission area over which the river valley widens to its full floor. */
+const WIDENING = 150;
+/** Flat valley floor either side of the river, beyond the mission area. The ground there is
+ * drawn with coarse triangles, so the floor must be wide enough that none straddles the river
+ * with a raised corner and pokes through the water. */
+const VALLEY_FLOOR = 80;
+
 export const groundHeight = (p: Vec): number => {
   const edge = Math.max(Math.abs(p.x), Math.abs(p.z));
   const hills = Math.max(0, layered(p.x / 85, p.z / 85, 3) - 0.32) * HILL_HEIGHT;
+  if (edge <= MOUNTAIN_START) return hills === 0 ? 0 : hills * openness(p);
   const rise = smooth(MOUNTAIN_START, MOUNTAIN_FULL, edge);
-  if (rise === 0) return hills === 0 ? 0 : hills * openness(p);
+  const widen = smooth(MOUNTAIN_START, MOUNTAIN_START + WIDENING, edge);
   // Ridges where the noise crosses its middle value.
   const ridge = 1 - Math.abs(layered(p.x / 330, p.z / 330, 3) * 2 - 1);
   const mountains = rise * (25 + ridge ** 2.4 * 185);
-  // The river keeps a valley through the mountains.
-  const valley = smooth(RIVER_HALF_WIDTH + 12, 260, riverDistance(p));
-  return hills * openness(p) + mountains * valley;
+  // The river keeps a flat-floored valley through the hills and the mountains.
+  const floor = RIVER_HALF_WIDTH + 12 + (VALLEY_FLOOR - RIVER_HALF_WIDTH - 12) * widen;
+  const valley = smooth(floor, floor + 240, riverDistance(p));
+  return hills * openness(p) * (1 - widen + widen * valley) + mountains * valley;
 };
+
+/** Depth of the riverbed below the water's surface, for drawing only. */
+export const BED_DEPTH = 1.8;
+
+/**
+ * How far the drawn ground dips below `groundHeight` to form the riverbed: the full depth in
+ * mid-stream, rising to nothing just beyond the widest stretch of water. Flight and every
+ * rule still measure from the water's surface.
+ */
+export const bedDepth = (p: Vec): number =>
+  BED_DEPTH * (1 - smooth(RIVER_HALF_WIDTH - 3, RIVER_HALF_WIDTH + 4, riverDistance(p)));

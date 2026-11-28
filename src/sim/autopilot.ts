@@ -1,4 +1,4 @@
-import { angleDiff, bearing, distance, dot, forward, length, rightOf, sub } from "./math.ts";
+import { angleDiff, bearing, distance, dot, forward, rightOf, sub } from "./math.ts";
 import { BASE, currentObjective } from "./mission.ts";
 import { ALTITUDE, CAPTIVES_REQUIRED, HELI, UNITS, WEAPONS } from "./rules.ts";
 import type { Axis, Input, PickupKind, State, Unit, Vec } from "./types.ts";
@@ -112,7 +112,7 @@ export const autopilot = (state: State): Input => {
     heli.ammo.rocket > 0 &&
     within("rocket");
   const cannon = attacking && !missile && within("cannon");
-  const dodging = goal.kind === "attack" && range < 55 && length(heli.vel) < HELI.acceleration;
+  const dodging = goal.kind === "attack" && range < 55;
   const strafe: Axis = dodging ? (Math.floor(state.time / 1.5) % 2 === 0 ? 1 : -1) : 0;
   return { turn, thrust, strafe, climb, cannon, rocket, missile };
 };

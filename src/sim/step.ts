@@ -3,7 +3,7 @@ import { add, vec } from "./math.ts";
 import { atBase, freshHeli, objectives } from "./mission.ts";
 import { CRASH_SECONDS } from "./rules.ts";
 import type { Input, Pickup, State } from "./types.ts";
-import { enemies, playerFire, shots } from "./weapons.ts";
+import { enemies, patrol, playerFire, shots } from "./weapons.ts";
 
 const crash = (state: State, reason: string): State => ({
   ...state,
@@ -15,6 +15,18 @@ const crash = (state: State, reason: string): State => ({
     { type: "message", text: reason },
   ],
 });
+
+/** While the wreck burns the world carries on: trucks drive and rounds already fired land. */
+const aftermath = (state: State, dt: number): State =>
+  shots(
+    {
+      ...state,
+      units: state.units.map((u) => patrol(u, dt)),
+      // Enemy fire has nothing left to hit.
+      shots: state.shots.filter((s) => s.side === "player"),
+    },
+    dt,
+  );
 
 /** After a crash, passengers wait at the wreck and a new aircraft starts at base. */
 const recover = (state: State, dt: number): State => {
@@ -54,7 +66,7 @@ const finish = (state: State): State => {
 export const step = (previous: State, input: Input, dt: number): State => {
   if (previous.status === "won" || previous.status === "lost") return { ...previous, events: [] };
   const state: State = { ...previous, time: previous.time + dt, events: [] };
-  if (state.status === "crashed") return recover(state, dt);
+  if (state.status === "crashed") return recover(aftermath(state, dt), dt);
   const flown = { ...state, heli: fly(state.heli, input, dt) };
   const fought = shots(enemies(playerFire(flown, input, dt), dt), dt);
   if (fought.heli.armour <= 0) return crash(fought, "Shot down");

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PERIMETER, toWorld } from "../sim/base.ts";
 import {
+  BRIDGE,
   forest,
   noise,
   RIVER_HALF_WIDTH,
@@ -12,7 +13,7 @@ import {
   type Tree,
 } from "../sim/forest.ts";
 import { SITES } from "../sim/mission.ts";
-import { groundHeight, layered } from "../sim/relief.ts";
+import { bedDepth, groundHeight, layered } from "../sim/relief.ts";
 import type { Vec } from "../sim/types.ts";
 import { type Clump, crownOf, leafMaterial, scatter } from "./foliage.ts";
 import { box, group } from "./models.ts";
@@ -218,7 +219,7 @@ const ground = (): THREE.Mesh => {
   lines.forEach((z, row) => {
     lines.forEach((x, col) => {
       const i = row * n + col;
-      positions.set([x, groundHeight({ x, z }), z], i * 3);
+      positions.set([x, groundHeight({ x, z }) - bedDepth({ x, z }), z], i * 3);
       uvs.set([x / SIZE + 0.5, z / SIZE + 0.5], i * 2);
     });
   });
@@ -276,12 +277,16 @@ const ripples = (): THREE.CanvasTexture => {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(220, 2.5);
+  texture.anisotropy = 8;
   return texture;
 };
 
+/** The water's surface sits at ground level; the drawn bed dips below it. */
+const WATER_LEVEL = 0;
+
 const river = (bump: THREE.Texture): THREE.Mesh => {
   const curve = new THREE.CatmullRomCurve3(
-    riverPoints().map((p) => new THREE.Vector3(p.x, 0.3, p.z)),
+    riverPoints().map((p) => new THREE.Vector3(p.x, WATER_LEVEL, p.z)),
     false,
     "catmullrom",
     0.2,
@@ -290,33 +295,54 @@ const river = (bump: THREE.Texture): THREE.Mesh => {
   const vertices: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  const edges: THREE.Vector3[][] = [[], []];
   points.forEach((p, i) => {
     const along = i / (points.length - 1);
     const tangent = curve.getTangentAt(along);
     const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
     const width = RIVER_HALF_WIDTH * (0.85 + noise(i / 9, 3) * 0.35);
-    for (const k of [width, -width]) vertices.push(p.x + side.x * k, p.y, p.z + side.z * k);
+    [width, -width].forEach((k, e) => {
+      const edge = edges[e] as THREE.Vector3[];
+      const next = p.clone().addScaledVector(side, k);
+      // On the inside of a tight bend the edge would double back and fold the surface over
+      // itself, which flickers; hold it still there instead.
+      const previous = edge[edge.length - 1];
+      const point = previous && next.clone().sub(previous).dot(tangent) < 0 ? previous : next;
+      edge.push(point);
+      vertices.push(point.x, point.y, point.z);
+    });
     uvs.push(along, 0, along, 1);
     if (i > 0) {
       const n = i * 2;
-      indices.push(n - 2, n - 1, n, n - 1, n + 1, n);
+      // Wound to face upwards, so the surface is lit from above.
+      indices.push(n - 2, n, n - 1, n - 1, n, n + 1);
     }
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
+  // The water is level: every normal points straight up, whatever the winding.
+  geometry.setAttribute(
+    "normal",
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: vertices.length }, (_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
   const water = new THREE.Mesh(
     geometry,
     new THREE.MeshPhongMaterial({
       color: "#5c6e6a",
       emissive: "#18242a",
-      specular: "#9fb4bc",
-      shininess: 120,
+      specular: "#4f6066",
+      shininess: 90,
       bumpMap: bump,
-      bumpScale: 0.8,
-      side: THREE.DoubleSide,
+      bumpScale: 0.35,
+      // Far off, depth precision runs out; keep the water drawn in front of the banks.
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
   );
   water.receiveShadow = true;
@@ -326,7 +352,7 @@ const river = (bump: THREE.Texture): THREE.Mesh => {
 const bridges = (): THREE.Group =>
   group(
     ...roadCrossings().map(({ pos, heading }) => {
-      const length = RIVER_HALF_WIDTH * 2 + 8;
+      const { length } = BRIDGE;
       const planks = Array.from({ length: Math.floor(length / 1.1) }, (_, i) =>
         box([4.6, 0.25, 0.95], i % 3 ? "#6d543a" : "#7d6446", [
           0,
@@ -568,6 +594,8 @@ export type Terrain = {
   readonly update: (dt: number, eye: THREE.Vector3) => void;
   /** Draws less, for slow machines. */
   readonly reduce: () => void;
+  /** Draws everything again. */
+  readonly restore: () => void;
 };
 
 export const buildTerrain = (): Terrain => {
@@ -594,6 +622,10 @@ export const buildTerrain = (): Terrain => {
     reduce: () => {
       detailRange = 70;
       surround.visible = false;
+    },
+    restore: () => {
+      detailRange = 190;
+      surround.visible = true;
     },
   };
 };

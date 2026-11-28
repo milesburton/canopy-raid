@@ -76,6 +76,19 @@ export const roadCrossings = (): readonly { pos: Vec; heading: number }[] =>
     }),
   );
 
+/** Bridges span the river and its sloping banks, even where it bends beside a crossing. */
+export const BRIDGE = { length: RIVER_HALF_WIDTH * 2 + 14, halfWidth: 2.4, deck: 1.05 } as const;
+
+/** Height of a bridge deck above the ground here, or 0 off the bridges. */
+export const deckHeight = (p: Vec): number =>
+  roadCrossings().some(({ pos, heading }) => {
+    const along = (p.x - pos.x) * Math.sin(heading) + (p.z - pos.z) * Math.cos(heading);
+    const across = (p.x - pos.x) * Math.cos(heading) - (p.z - pos.z) * Math.sin(heading);
+    return Math.abs(along) <= BRIDGE.length / 2 && Math.abs(across) <= BRIDGE.halfWidth;
+  })
+    ? BRIDGE.deck
+    : 0;
+
 /** Places where trees would hide something the player needs to see. */
 const clearOfPlay = (): ((p: Vec) => boolean) => {
   const game = newGame();

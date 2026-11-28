@@ -49,6 +49,7 @@ export const createHud = () => {
   let messageUntil = 0;
   let mapDrawn = 0;
   let taped = -1;
+  let listed = "";
 
   const bar = (name: string, value: number, max: number) => {
     const row = element(name);
@@ -127,19 +128,24 @@ export const createHud = () => {
       bar("missile", heli.ammo.missile, WEAPONS.missile.ammo);
       text("seats", `Aboard ${heli.passengers}/${HELI.seats}`);
       text("lives", `Airframes ${state.lives}`);
-      text("camera", `View: ${VIEW_NAMES[mode]} (C)`);
+      text("camera", `View: ${VIEW_NAMES[mode]} (C) · Menu (Esc)`);
 
       const list = objectives(state);
       const current = list.find((o) => !o.done);
       text("objective", current?.text ?? "Mission complete");
-      element("objective-list").replaceChildren(
-        ...list.map((o) => {
-          const item = document.createElement("li");
-          item.textContent = o.text;
-          item.className = o.done ? "done" : o === current ? "current" : "";
-          return item;
-        }),
-      );
+      // Rebuilt only when an objective changes, not every frame.
+      const summary = list.map((o) => `${o.done ? 1 : 0}${o.text}`).join("|");
+      if (summary !== listed) {
+        listed = summary;
+        element("objective-list").replaceChildren(
+          ...list.map((o) => {
+            const item = document.createElement("li");
+            item.textContent = o.text;
+            item.className = o.done ? "done" : o === current ? "current" : "";
+            return item;
+          }),
+        );
+      }
 
       const up = mode === "overhead" ? OVERHEAD_UP : heli.heading;
       const goal = nearestTo(heli.pos, objectiveTargets(state));

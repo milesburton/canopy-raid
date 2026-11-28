@@ -57,7 +57,8 @@ export type Heli = {
 export type GameEvent =
   | { readonly type: "fire"; readonly weapon: ShotKind }
   | { readonly type: "explosion"; readonly pos: Vec; readonly size: number }
-  | { readonly type: "hit"; readonly pos: Vec }
+  /** `heli` when the player's aircraft is struck, `ground` for anything else. */
+  | { readonly type: "hit"; readonly pos: Vec; readonly target: "heli" | "ground" }
   | { readonly type: "pickup"; readonly kind: PickupKind }
   | { readonly type: "message"; readonly text: string };
 

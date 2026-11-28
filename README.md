@@ -14,20 +14,27 @@ npm run dev
 ```
 
 Open the address shown. Add `?demo` to watch the computer fly, `?demo&speed=8` to fast-forward
-it, or `?view=cockpit` or `?view=overhead` to start in another view.
+it, or `?view=cockpit` or `?view=overhead` to start in another view. On the development server
+only, `?from=x,z,degrees` starts the aircraft somewhere else, which helps when checking scenery.
 
-| Key                 | Action                                |
-| ------------------- | ------------------------------------- |
-| W / S or Up / Down  | Fly forwards and back                 |
-| A / D or Left/Right | Turn                                  |
-| Q / E               | Slide sideways                        |
-| R / F or PgUp/PgDn  | Climb and descend                     |
-| Space               | Cannon                                |
-| J or Z              | Rockets                               |
-| K or X              | Guided missiles                       |
-| Hover slowly        | Winch up supplies and people          |
-| C                   | View: chase, cockpit or overhead      |
-| M / P / N           | Mission map / pause / sound on or off |
+| Key                 | Action                           |
+| ------------------- | -------------------------------- |
+| W / S or Up / Down  | Fly forwards and back            |
+| A / D or Left/Right | Turn                             |
+| Q / E               | Slide sideways                   |
+| R / F or PgUp/PgDn  | Climb and descend                |
+| Space               | Cannon                           |
+| J or Z              | Rockets                          |
+| K or X              | Guided missiles                  |
+| Hover slowly        | Winch up supplies and people     |
+| C                   | View: chase, cockpit or overhead |
+| M                   | Mission map                      |
+| Esc or P            | Menu and pause                   |
+| N                   | Sound on or off                  |
+
+The menu (Esc) pauses the flight and shows the controls, lets you restart or quit, and holds the
+settings: sound, starting view and graphics detail (automatic, full or reduced). Settings are kept
+in the browser between visits.
 
 ## Mission 1
 

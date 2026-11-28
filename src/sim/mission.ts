@@ -54,8 +54,12 @@ const PLACEMENTS: readonly Placement[] = [
   ["sam", -20, -10],
 ];
 
+/**
+ * Trucks keep to dry ground. The first runs the track to the bridge and back, crossing the
+ * river only on the bridge; the second circles the clearing below the command post.
+ */
 const TRUCK_ROUTES: readonly (readonly Vec[])[] = [
-  [vec(-70, -60), vec(-10, -70), vec(-20, -30), vec(-70, -20)],
+  [vec(-65, -86), vec(10, -92), vec(24, -30), vec(34, 14), vec(24, -30), vec(10, -92)],
   [vec(80, 80), vec(110, 60), vec(120, 90), vec(90, 105)],
 ];
 

@@ -37,6 +37,9 @@ export const ALTITUDE = {
 
 export const BASE_PAD = { radius: 9, fuelPerSecond: 25, armourPerSecond: 60 } as const;
 
+/** Share of the aircraft's movement that enemy gunners allow for when aiming. */
+export const GUNNER_LEAD = 0.7;
+
 export const ARMOUR_PER_RESCUE = 100;
 export const ARMOUR_CRATE = 300;
 export const CAPTIVES_REQUIRED = 4;

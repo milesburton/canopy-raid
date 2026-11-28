@@ -42,25 +42,31 @@
         further while the radar stands. Fly high to escape rifles; dive low to hide from missiles
         and to winch.
       </p>
-      <dl>
-        <dt>W / S or ↑ / ↓</dt><dd>Fly forwards and back</dd>
-        <dt>A / D or ← / →</dt><dd>Turn</dd>
-        <dt>Q / E</dt><dd>Slide sideways</dd>
-        <dt>R / F</dt><dd>Climb and descend</dd>
-        <dt>Space</dt><dd>Cannon</dd>
-        <dt>J or Z</dt><dd>Rockets</dd>
-        <dt>K or X</dt><dd>Guided missiles</dd>
-        <dt>Hover slowly</dt><dd>Winch up supplies and people</dd>
-        <dt>C</dt><dd>Change view: chase, cockpit, overhead</dd>
-        <dt>M</dt><dd>Mission map</dd>
-        <dt>P</dt><dd>Pause</dd>
-        <dt>N</dt><dd>Sound on or off</dd>
-      </dl>
+      <dl class="controls"></dl>
       <p class="prompt">Press Enter to take off</p>
     </section>
-    <section class="screen" id="paused">
-      <h2>Paused</h2>
-      <p class="prompt">Press P to carry on</p>
+    <section class="screen" id="paused" aria-labelledby="menu-title">
+      <h2 id="menu-title">Paused</h2>
+      <div class="menu">
+        <nav class="menu-actions" aria-label="Mission">
+          <button type="button" data-action="resume">Resume</button>
+          <button type="button" data-action="restart">Restart mission</button>
+          <button type="button" data-action="quit">Quit to title</button>
+        </nav>
+        <section class="menu-card" aria-labelledby="settings-title">
+          <h3 id="settings-title">Settings</h3>
+          <div class="settings">
+            <span>Sound</span><button type="button" data-setting="sound"></button>
+            <span>View</span><button type="button" data-setting="camera"></button>
+            <span>Detail</span><button type="button" data-setting="detail"></button>
+          </div>
+        </section>
+        <section class="menu-card" aria-labelledby="controls-title">
+          <h3 id="controls-title">Controls</h3>
+          <dl class="controls"></dl>
+        </section>
+      </div>
+      <p class="prompt">Esc or P to carry on · ↑ ↓ to choose · Enter to select</p>
     </section>
     <section class="screen" id="map">
       <h2>Mission map</h2>

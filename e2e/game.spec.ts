@@ -43,6 +43,19 @@ test("takes off, flies, uses ammunition and opens the map", async ({ page }) => 
   await page.screenshot({ path: "test-results/map.png" });
   await page.keyboard.press("KeyM");
   await expect(page.locator("body")).toHaveAttribute("data-mode", "play");
+  // The in-flight menu shows the controls and settings, and works from the keyboard.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Paused" })).toBeVisible();
+  await expect(page.locator("#paused dl.controls")).toContainText("Guided missiles");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeFocused();
+  await page.screenshot({ path: "test-results/menu.png" });
+  const sound = page.locator('[data-setting="sound"]');
+  const soundWas = await sound.textContent();
+  await sound.click();
+  await expect(sound).not.toHaveText(soundWas ?? "");
+  await page.getByRole("button", { name: "Resume" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("body")).toHaveAttribute("data-mode", "play");
   expect(errors).toEqual([]);
 });
 

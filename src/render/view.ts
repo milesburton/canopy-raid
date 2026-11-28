@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { CameraMode } from "../instruments.ts";
+import type { Detail } from "../settings.ts";
+import { deckHeight } from "../sim/forest.ts";
 import { distance, forward } from "../sim/math.ts";
 import { groundHeight } from "../sim/relief.ts";
 import { UNITS } from "../sim/rules.ts";
@@ -9,7 +11,7 @@ import { createTraffic, type Distances } from "./aircraft.ts";
 import { buildBase } from "./base.ts";
 import { createCameras } from "./cameras.ts";
 import { createParticles } from "./effects.ts";
-import { helicopter, pickupModel, unitModel, wreck } from "./models.ts";
+import { helicopter, pickupModel, release, unitModel, wreck } from "./models.ts";
 import { buildSky, HAZE, SUN_DIRECTION } from "./sky.ts";
 import { buildTerrain } from "./terrain.ts";
 
@@ -41,7 +43,13 @@ export type View = {
   readonly effects: (state: State) => void;
   readonly reset: () => void;
   readonly resize: () => void;
+  readonly setDetail: (detail: Detail) => void;
 };
+
+/** Below this frame rate, automatic detail steps down. Above 30 so a capped 30 Hz display is fine. */
+const SLOW_FRAME = 1 / 26;
+/** Seconds ignored after a start, while shaders compile and the first frames stutter. */
+const WARM_UP = 2;
 
 export const createView = (canvas: HTMLCanvasElement): View => {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -110,6 +118,25 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   let smokeDue = 0;
 
   const drop = (object: THREE.Object3D) => scene.remove(object);
+  /** Removes a model for good, freeing its graphics memory. */
+  const discard = (object: THREE.Object3D) => {
+    drop(object);
+    release(object);
+  };
+
+  /** Every round of one kind shares a shape and a paint, so firing allocates nothing on the GPU. */
+  const shotLooks = new Map<ShotKind, { geometry: THREE.BoxGeometry; material: THREE.Material }>();
+  const shotLook = (kind: ShotKind) => {
+    const found = shotLooks.get(kind);
+    if (found) return found;
+    const [colour, width, long] = SHOT_LOOK[kind];
+    const made = {
+      geometry: new THREE.BoxGeometry(width, width, long),
+      material: new THREE.MeshBasicMaterial({ color: colour }),
+    };
+    shotLooks.set(kind, made);
+    return made;
+  };
 
   /** Adds and removes models so the scene matches a list of things. */
   const sync = <T extends { readonly id: number }>(
@@ -122,7 +149,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     for (const [id, object] of held) {
       if (present.has(id)) continue;
       gone(object);
-      drop(object);
+      discard(object);
       held.delete(id);
     }
     for (const item of items) {
@@ -136,11 +163,8 @@ export const createView = (canvas: HTMLCanvasElement): View => {
   const drawShot = (shot: Shot, state: State) => {
     let entry = shots.get(shot.id);
     if (!entry) {
-      const [colour, width, long] = SHOT_LOOK[shot.kind];
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(width, width, long),
-        new THREE.MeshBasicMaterial({ color: colour }),
-      );
+      const { geometry, material } = shotLook(shot.kind);
+      const m = new THREE.Mesh(geometry, material);
       scene.add(m);
       entry = { mesh: m, ttl: shot.ttl };
       shots.set(shot.id, entry);
@@ -186,20 +210,28 @@ export const createView = (canvas: HTMLCanvasElement): View => {
 
   let timed = 0;
   let frames = 0;
+  let warming = WARM_UP;
+  let detail: Detail = "auto";
   let reduced = false;
   /** Slow machines lose shadows, distant trees and fine resolution. */
+  const lower = (on: boolean) => {
+    reduced = on;
+    if (on) terrain.reduce();
+    else terrain.restore();
+    sun.castShadow = !on;
+    renderer.setPixelRatio(on ? 0.75 : Math.min(window.devicePixelRatio, 2));
+    canvas.dataset.detail = on ? "reduced" : "full";
+  };
   const watchSpeed = (dt: number) => {
-    if (reduced || dt <= 0) return;
+    if (detail !== "auto" || reduced || dt <= 0) return;
+    if (warming > 0) {
+      warming -= dt;
+      return;
+    }
     timed += dt;
     frames += 1;
     if (timed < 3 || frames < 10) return;
-    if (timed / frames > 1 / 30) {
-      reduced = true;
-      terrain.reduce();
-      sun.castShadow = false;
-      renderer.setPixelRatio(0.75);
-      canvas.dataset.detail = "reduced";
-    }
+    if (timed / frames > SLOW_FRAME) lower(true);
     timed = 0;
     frames = 0;
   };
@@ -248,7 +280,7 @@ export const createView = (canvas: HTMLCanvasElement): View => {
       for (const event of state.events) {
         if (event.type === "explosion") explode(event.pos.x, event.pos.z, event.size);
         else if (event.type === "hit") {
-          const atHeli = event.pos === state.heli.pos;
+          const atHeli = event.target === "heli";
           const y = groundHeight(event.pos) + (atHeli ? state.heli.altitude : 1.5);
           const at = { x: event.pos.x, y, z: event.pos.z };
           particles.add({ ...at, colour: "#ffd98a", size: 1.3, life: 0.16, glow: true });
@@ -257,15 +289,25 @@ export const createView = (canvas: HTMLCanvasElement): View => {
     },
     reset: () => {
       for (const held of [units, pickups]) {
-        for (const object of held.values()) drop(object);
+        for (const object of held.values()) discard(object);
         held.clear();
       }
       for (const { mesh: m } of shots.values()) drop(m);
       shots.clear();
-      for (const object of wrecks) drop(object);
+      for (const object of wrecks) discard(object);
       wrecks = [];
       particles.clear();
       cameras.reset();
+      warming = WARM_UP;
+      timed = 0;
+      frames = 0;
+    },
+    setDetail: (next) => {
+      detail = next;
+      timed = 0;
+      frames = 0;
+      warming = WARM_UP;
+      lower(next === "reduced");
     },
     resize: () => {
       const { clientWidth: w, clientHeight: h } = canvas;
@@ -294,7 +336,9 @@ export const createView = (canvas: HTMLCanvasElement): View => {
           const goal = unit.route[unit.leg];
           if (goal) object.rotation.y = Math.atan2(goal.x - unit.pos.x, goal.z - unit.pos.z);
         }
-        object.position.set(unit.pos.x, groundHeight(unit.pos), unit.pos.z);
+        // Trucks cross the river on the bridge decks.
+        const deck = unit.kind === "truck" ? deckHeight(unit.pos) : 0;
+        object.position.set(unit.pos.x, groundHeight(unit.pos) + deck, unit.pos.z);
         const turret = object.getObjectByName("turret");
         if (turret) turret.rotation.y = unit.aim - object.rotation.y;
         const dish = object.getObjectByName("dish");

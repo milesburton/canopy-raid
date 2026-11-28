@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HELI, UNITS, WEAPONS } from "../src/sim/rules.ts";
+import { newGame } from "../src/sim/mission.ts";
+import { ALTITUDE, HELI, UNITS, WEAPONS } from "../src/sim/rules.ts";
 import { step } from "../src/sim/step.ts";
 import type { State, Unit } from "../src/sim/types.ts";
 import { enemies, lockOn, playerFire, shots } from "../src/sim/weapons.ts";
@@ -110,5 +111,65 @@ describe("crashing", () => {
     const after = run(state, 4, idle, step);
     expect(after.status).toBe("lost");
     expect(step(after, idle, DT).events).toHaveLength(0);
+  });
+});
+
+describe("height and enemy fire", () => {
+  const incoming = (kind: "bullet" | "flak" | "sam", altitude: number) => {
+    const state = sandbox([], { altitude, selected: altitude });
+    const shot = {
+      id: 900,
+      kind,
+      side: "enemy" as const,
+      pos: { x: 0, z: -3 },
+      vel: { x: 0, z: 60 },
+      ttl: 1,
+      damage: 10,
+      targetId: null,
+    };
+    return shots({ ...state, shots: [shot] }, DT);
+  };
+
+  it("lets rifle rounds fall short of an aircraft above the gun ceiling", () => {
+    expect(incoming("bullet", ALTITUDE.gunCeiling - 1).heli.armour).toBe(HELI.armour - 10);
+    expect(incoming("bullet", ALTITUDE.gunCeiling + 1).heli.armour).toBe(HELI.armour);
+  });
+
+  it("lets a missile pass over an aircraft hiding below the radar", () => {
+    expect(incoming("sam", ALTITUDE.samFloor + 1).heli.armour).toBe(HELI.armour - 10);
+    expect(incoming("sam", ALTITUDE.samFloor - 1).heli.armour).toBe(HELI.armour);
+  });
+
+  it("marks hits on the aircraft so the view can place them", () => {
+    const hit = incoming("flak", 10).events.find((e) => e.type === "hit");
+    expect(hit).toMatchObject({ target: "heli" });
+  });
+});
+
+describe("after a crash", () => {
+  it("keeps trucks driving and drops enemy fire aimed at the wreck", () => {
+    const game = sandbox();
+    const truck = { ...game, units: newGame().units.filter((u) => u.kind === "truck") };
+    const crashed: State = {
+      ...truck,
+      status: "crashed",
+      crashTimer: 2,
+      shots: [
+        {
+          id: 901,
+          kind: "bullet",
+          side: "enemy",
+          pos: { x: 50, z: 50 },
+          vel: { x: 0, z: 40 },
+          ttl: 1,
+          damage: 4,
+          targetId: null,
+        },
+      ],
+    };
+    const after = run(crashed, 0.5, idle, step);
+    expect(after.status).toBe("crashed");
+    expect(after.shots).toHaveLength(0);
+    expect(after.units[0]?.pos).not.toEqual(crashed.units[0]?.pos);
   });
 });

@@ -344,6 +344,9 @@ h2 {
 .screen p {
   max-width: 62ch;
 }
+.screen p.prompt {
+  max-width: none;
+}
 dl {
   display: grid;
   grid-template-columns: auto auto;
@@ -352,6 +355,60 @@ dl {
 }
 dt {
   color: var(--accent);
+}
+h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.menu {
+  display: grid;
+  grid-template-columns: minmax(180px, auto) auto auto;
+  align-items: start;
+  gap: 18px;
+  text-align: left;
+}
+.menu-actions {
+  display: grid;
+  gap: 8px;
+}
+.menu-card {
+  padding: 12px 16px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  background: rgb(0 0 0 / 28%);
+}
+.settings {
+  display: grid;
+  grid-template-columns: auto minmax(110px, auto);
+  align-items: center;
+  gap: 8px 16px;
+}
+.screen button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 6%);
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+}
+.screen button:hover,
+.screen button:focus-visible,
+.screen button:focus {
+  outline: none;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgb(255 255 255 / 12%);
+}
+@media (max-width: 900px) {
+  .menu {
+    grid-template-columns: 1fr;
+  }
 }
 .prompt {
   font-size: 15px;

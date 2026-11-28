@@ -5,10 +5,22 @@ const materials = new Map<string, THREE.MeshLambertMaterial>();
 const paint = (colour: string): THREE.MeshLambertMaterial => {
   const found = materials.get(colour);
   if (found) return found;
-  const made = new THREE.MeshLambertMaterial({ color: colour });
+  const made = new THREE.MeshLambertMaterial({ color: colour, name: colour });
   materials.set(colour, made);
   return made;
 };
+
+const isShared = (material: THREE.Material): boolean =>
+  material instanceof THREE.MeshLambertMaterial && materials.get(material.name) === material;
+
+/** Frees the graphics memory a model holds, keeping the shared paints for other models. */
+export const release = (object: THREE.Object3D): void =>
+  object.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return;
+    part.geometry.dispose();
+    const used: THREE.Material[] = Array.isArray(part.material) ? part.material : [part.material];
+    for (const material of used) if (!isShared(material)) material.dispose();
+  });
 
 type Place = readonly [number, number, number];
 

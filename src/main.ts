@@ -1,12 +1,15 @@
 import "./style.css";
 import { createAudio } from "./audio.ts";
-import { isGameKey, readInput } from "./input.ts";
-import { CAMERAS, type CameraMode, nextCamera } from "./instruments.ts";
+import { isGameKey, isShortcut, readInput } from "./input.ts";
+import { CAMERAS, nextCamera } from "./instruments.ts";
 import { createView } from "./render/view.ts";
+import { cycle, DETAILS, parseSettings, type Settings } from "./settings.ts";
 import { autopilot } from "./sim/autopilot.ts";
 import { newGame } from "./sim/mission.ts";
 import { step } from "./sim/step.ts";
+import type { State } from "./sim/types.ts";
 import { createHud, element } from "./ui/hud.ts";
+import { createMenu, fillControls, type MenuAction, type SettingName } from "./ui/menu.ts";
 
 type Mode = "title" | "play" | "paused" | "map" | "end";
 
@@ -16,30 +19,80 @@ const query = new URLSearchParams(window.location.search);
 const demo = query.has("demo");
 const speed = demo ? Math.min(20, Math.max(1, Number(query.get("speed")) || 1)) : 1;
 
+const SETTINGS_KEY = "canopy-raid.settings";
+const loadSettings = (): Settings => {
+  try {
+    return parseSettings(window.localStorage.getItem(SETTINGS_KEY));
+  } catch {
+    return parseSettings(null);
+  }
+};
+let settings = loadSettings();
 /** `?view=cockpit` or `?view=overhead` chooses the camera to start with. */
-let camera: CameraMode = CAMERAS.find((c) => c === query.get("view")) ?? "chase";
+const asked = CAMERAS.find((c) => c === query.get("view"));
+if (asked) settings = { ...settings, camera: asked };
 
 const view = createView(element<HTMLCanvasElement>("view"));
 const hud = createHud();
 const audio = createAudio();
 const pressed = new Set<string>();
 
-let state = newGame(Date.now() % 100000);
+/** In development, `?from=x,z,degrees` starts the aircraft elsewhere, for checking scenery. */
+const placed = (game: State): State => {
+  const [x, z, degrees] = (query.get("from") ?? "").split(",").map(Number);
+  if (!import.meta.env.DEV || x === undefined || z === undefined || Number.isNaN(x + z)) {
+    return game;
+  }
+  const heading = (-(degrees || 0) * Math.PI) / 180;
+  return { ...game, heli: { ...game.heli, pos: { x, z }, heading } };
+};
+const fresh = () => placed(newGame(Date.now() % 100000));
+
+let state = fresh();
 let mode: Mode = demo ? "play" : "title";
 
 const show = (next: Mode) => {
   mode = next;
   document.body.dataset.mode = next;
   audio.rotor(next === "play");
+  if (next === "paused") menu.open();
+  else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 };
 
 const restart = () => {
-  state = newGame(Date.now() % 100000);
+  state = fresh();
   view.reset();
   hud.reset();
   pressed.clear();
   show("play");
 };
+
+const apply = (next: Settings) => {
+  settings = next;
+  audio.setMuted(next.muted);
+  view.setDetail(next.detail);
+  menu.show(next);
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    // Settings simply last for this visit when storage is unavailable.
+  }
+};
+
+const act = (action: MenuAction) => {
+  if (action === "resume") show("play");
+  else if (action === "restart") restart();
+  else show("title");
+};
+
+const change = (name: SettingName) => {
+  if (name === "sound") apply({ ...settings, muted: !settings.muted });
+  else if (name === "camera") apply({ ...settings, camera: nextCamera(settings.camera) });
+  else apply({ ...settings, detail: cycle(DETAILS, settings.detail) });
+};
+
+const menu = createMenu(element("paused"), act, change);
+fillControls();
 
 const ending = () => {
   const won = state.status === "won";
@@ -53,18 +106,30 @@ const ending = () => {
   show("end");
 };
 
+/** Keys inside the pause menu: up and down choose, Enter or Space selects. */
+const menuKey = (code: string): boolean => {
+  if (code === "ArrowUp" || code === "KeyW") menu.move(-1);
+  else if (code === "ArrowDown" || code === "KeyS") menu.move(1);
+  else if (code === "Enter" || code === "Space") menu.choose();
+  else return false;
+  return true;
+};
+
 window.addEventListener("keydown", (event) => {
-  if (isGameKey(event.code) || event.code === "Enter") event.preventDefault();
+  // Enter and Space are handled here, so a focused button must not also act on them.
+  if (isGameKey(event.code) || event.code === "Enter" || event.code === "Space") {
+    event.preventDefault();
+  }
   audio.start();
+  if (mode === "paused" && menuKey(event.code)) return;
   if (event.repeat) return;
-  if (event.code === "KeyN") audio.toggleMute();
-  if (event.code === "KeyC") camera = nextCamera(camera);
-  if (mode === "title" && event.code === "Enter") restart();
-  else if (mode === "end" && event.code === "Enter") restart();
-  else if (event.code === "KeyM" && (mode === "play" || mode === "map")) {
+  if (isShortcut("mute", event.code)) apply({ ...settings, muted: !settings.muted });
+  if (isShortcut("camera", event.code)) apply({ ...settings, camera: nextCamera(settings.camera) });
+  if ((mode === "title" || mode === "end") && event.code === "Enter") restart();
+  else if (isShortcut("map", event.code) && (mode === "play" || mode === "map")) {
     show(mode === "map" ? "play" : "map");
   } else if (
-    (event.code === "KeyP" || event.code === "Escape") &&
+    isShortcut("menu", event.code) &&
     (mode === "play" || mode === "paused" || mode === "map")
   ) {
     show(mode === "play" ? "paused" : "play");
@@ -99,6 +164,7 @@ const frame = (now: number) => {
       }
     }
   }
+  const { camera } = settings;
   const sight = view.render(state, mode === "paused" || mode === "map" ? 0 : dt, camera);
   hud.update(state, mode === "map", camera, sight.target);
   audio.traffic(sight.traffic, mode === "play");
@@ -108,5 +174,6 @@ const frame = (now: number) => {
 };
 
 view.resize();
+apply(settings);
 show(mode);
 requestAnimationFrame(frame);
